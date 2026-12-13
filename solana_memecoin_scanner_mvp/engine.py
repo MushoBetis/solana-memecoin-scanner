@@ -33,7 +33,8 @@ def cycle():
     cmc_mints=set()
     for p in cmc_discovery():
         t=normalize_cmc_pair(p)
-        if t and t["pool"]:
+        # Listing is volume-sorted; keep only the first (most active) pool per token.
+        if t and t["pool"] and t["mint"] not in cmc_mints:
             db.put_token(t);db.snapshot(t);cmc_mints.add(t["mint"])
 
     # 2) DexScreener fills gaps when CMC has not indexed a contract.
@@ -41,18 +42,22 @@ def cycle():
     for x in dex_discovery():
         mint=x.get("tokenAddress")
         if not mint or mint in cmc_mints:continue
-        for p in dex_pairs(mint)[:3]:
-            if p.get("chainId")!="solana":continue
-            t=normalize_pair(p,"DexScreener")
+        pairs=[p for p in dex_pairs(mint) if p.get("chainId")=="solana"]
+        if pairs:
+            # Select the deepest available pool so price/liquidity match the candle address.
+            pair=max(pairs,key=lambda p:num((p.get("liquidity") or {}).get("usd")))
+            t=normalize_pair(pair,"DexScreener")
             if t["mint"] and t["mint"] not in cmc_mints:
                 db.put_token(t);db.snapshot(t);fallback_mints.add(t["mint"])
 
-    # 3) GeckoTerminal remains a supplementary discovery fallback.
+    # 3) GeckoTerminal remains a supplementary discovery fallback for unseen tokens.
+    existing=db.tokens()
+    known_mints=set(existing.mint.dropna()) if not existing.empty else set()
     for p in new_pools():
         a=p.get("attributes") or {}; rel=p.get("relationships") or {}
         tid=((rel.get("base_token") or {}).get("data") or {}).get("id","")
         mint=tid.split("_",1)[-1] if "_" in tid else ""
-        if not mint or not a.get("address") or mint in cmc_mints or mint in fallback_mints:continue
+        if not mint or not a.get("address") or mint in cmc_mints or mint in fallback_mints or mint in known_mints:continue
         t={"mint":mint,"name":a.get("name"),"symbol":None,"source":"GeckoTerminal","url":None,"pool":a["address"],"dex":None,
         "price":num(a.get("base_token_price_usd")),"liquidity":num(a.get("reserve_in_usd")),
         "volume24":num((a.get("volume_usd") or {}).get("h24")),"buys5m":0,"sells5m":0,"updated":now()}
