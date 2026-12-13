@@ -7,13 +7,13 @@ from scanner.indicators import enrich
 st.set_page_config(page_title="Solana Memecoin Scanner",page_icon="🛰️",layout="wide")
 db.init()
 st.title("🛰️ Solana Memecoin Scanner")
-st.caption("MVP local · gratuito · sin wallet · sin trading automático")
+st.caption("MVP · CoinMarketCap prioritario · DexScreener alternativo · sin wallet")
 if "last" not in st.session_state:st.session_state.last=0
 if "last_tg" not in st.session_state:st.session_state.last_tg=0
 with st.sidebar:
     st.write(f"Mercado: {POLL_SECONDS}s | Telegram público: {TELEGRAM_POLL_SECONDS}s | Liquidez mínima: ${MIN_LIQUIDITY_USD:,.0f}")
     if st.button("Ejecutar ciclo de mercado ahora",type="primary"):
-        with st.spinner("Consultando DexScreener y GeckoTerminal..."):
+        with st.spinner("Consultando CoinMarketCap, DexScreener y GeckoTerminal..."):
             try:cycle();st.session_state.last=time.time();st.success("Ciclo de mercado completado")
             except Exception as e:st.error(str(e))
     if TELEGRAM_PUBLIC_ENABLED and st.button("Consultar canales públicos ahora"):
@@ -43,7 +43,7 @@ with t2:
         opts={f"{r.symbol or r.name or r.mint} | {r.mint[:8]}":r.mint for r in tokens.itertuples()}
         mint=opts[st.selectbox("Token",list(opts))];row=tokens[tokens.mint==mint].iloc[0]
         st.code(mint);st.write(f"Liquidez: ${row.liquidity:,.0f} | Volumen 24h: ${row.volume24:,.0f}")
-        if row.url:st.markdown(f"[Abrir DexScreener]({row.url})")
+        if row.url:st.markdown(f"[Abrir mercado ({row.source})]({row.url})")
         if row.pool:
             z=db.candles(row.pool)
             if not z.empty:
@@ -52,7 +52,7 @@ with t2:
                 for col,label,key in zip(cols,["RSI14","ATR14","BBWP","RVOL","CMF20","MFI14","EMA9","EMA21"],["rsi14","atr14","bbwp","rvol","cmf20","mfi14","ema9","ema21"]):
                     col.metric(label,"—" if pd.isna(last[key]) else f"{last[key]:.4g}")
                 st.caption("BBWP es un percentil aproximado calculado con el histórico disponible; con pocas velas puede ser inestable.")
-            else:st.info("Aún no hay velas OHLCV disponibles. GeckoTerminal puede tardar en disponer de histórico para pools nuevos.")
+            else:st.info("Aún no hay velas OHLCV disponibles. Se intenta CoinMarketCap primero y GeckoTerminal como alternativa.")
     else:st.info("Aún no hay tokens para analizar.")
 with t3:
     st.write("Las fases son filtros experimentales, no recomendaciones de compra.")
@@ -106,16 +106,16 @@ with t5:
 5. Mantén abierta la ventana negra de la consola mientras quieras que el scanner recopile datos. Si el PC entra en suspensión, deja de actualizar.
 
 ### 1) Ranking mercado
-Muestra tokens descubiertos por DexScreener y pools nuevos de GeckoTerminal. Ordena por liquidez. Revisa contrato, DEX, volumen y número de compras/ventas. El descubrimiento no cubre todos los tokens de Solana.
+Muestra tokens descubiertos prioritariamente por CoinMarketCap DEX; DexScreener y GeckoTerminal cubren contratos que CMC no encuentre. Ordena por liquidez. Revisa contrato, DEX, volumen y número de compras/ventas. El descubrimiento no cubre todos los tokens de Solana.
 
 ### 2) Tokens e indicadores
-Selecciona un token para ver su contrato, enlace DexScreener y velas de un minuto disponibles. RSI mide momentum; ATR estima rango/volatilidad; BBWP aproxima la posición de la anchura de Bollinger frente a su propio historial; RVOL compara volumen con su media; CMF y MFI aproximan presión de flujo. EMA9/21/50 y MACD ayudan a estudiar tendencia y aceleración. Ninguno predice por sí solo un breakout.
+Selecciona un token para ver su contrato, enlace de mercado (CoinMarketCap cuando está disponible) y velas de un minuto disponibles. RSI mide momentum; ATR estima rango/volatilidad; BBWP aproxima la posición de la anchura de Bollinger frente a su propio historial; RVOL compara volumen con su media; CMF y MFI aproximan presión de flujo. EMA9/21/50 y MACD ayudan a estudiar tendencia y aceleración. Ninguno predice por sí solo un breakout.
 
 ### 3) Señales técnicas
 PREPARACIÓN significa confluencia preliminar (compresión, mínimos crecientes u otros factores). ACTIVACIÓN indica proximidad a resistencia con puntuación alta. CONFIRMACIÓN requiere superar la resistencia definida por la lógica actual. Los umbrales son heurísticos y deben calibrarse con backtest; no son señales de compra.
 
 ### 4) Telegram callers
-El scanner consulta las páginas públicas `t.me/s/usuario`, sin iniciar sesión, usar cookies, API ID ni API hash. Busca contratos Solana en los mensajes, guarda canal/hora/enlace y contrasta el token con DexScreener. Si el contrato no aparece, no intenta adivinar por ticker. La tabla de calidad muestra resultados observados desde la primera captura; no representa todo el historial del caller ni PnL real. `max_multiple` es el máximo que el scanner alcanzó a observar entre sondeos.
+El scanner consulta las páginas públicas `t.me/s/usuario`, sin iniciar sesión, usar cookies, API ID ni API hash. Busca contratos Solana en los mensajes, guarda canal/hora/enlace y contrasta el token primero con CoinMarketCap DEX y, si no aparece, con DexScreener. Si el contrato no aparece, no intenta adivinar por ticker. La tabla de calidad muestra resultados observados desde la primera captura; no representa todo el historial del caller ni PnL real. `max_multiple` es el máximo que el scanner alcanzó a observar entre sondeos.
 
 ### 5) Alertas Telegram
 Opcional y distinto de leer canales: crea tu propio bot y añade `TELEGRAM_BOT_TOKEN` y `TELEGRAM_CHAT_ID` al archivo `.env` para recibir alertas del scanner. No es necesario para monitorizar los cuatro canales públicos.
@@ -125,6 +125,6 @@ El ciclo de mercado se ejecuta cada 120 segundos por defecto y Telegram cada 300
 """)
 with t6:
     st.warning("Cobertura de tokens no exhaustiva. Las vistas públicas de Telegram solo exponen un tramo reciente del feed y pueden redirigir, limitar o cambiar su HTML. No hay garantía de tiempo real ni de historial completo.")
-    st.write("DexScreener + GeckoTerminal + vistas públicas de Telegram. SQLite local. Alertas de tu propio bot opcionales.")
+    st.write("CoinMarketCap DEX (prioritario) + DexScreener (fallback) + GeckoTerminal (OHLCV fallback) + vistas públicas de Telegram. SQLite local. Alertas de tu propio bot opcionales.")
     st.write("No implementado/verificado: holder concentration completa, deployer/wallet clusters, detección fiable de wash trading, buyer acceleration a nivel de trades y backtest histórico DacityCoin/ApeonX.")
     st.write("No se conecta ninguna wallet, no se firman transacciones y no se ejecutan compras/ventas. No introduzcas seed phrases ni claves privadas.")
