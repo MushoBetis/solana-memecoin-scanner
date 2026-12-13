@@ -9,5 +9,6 @@ TELEGRAM_BOT_TOKEN=os.getenv("TELEGRAM_BOT_TOKEN","").strip()
 TELEGRAM_CHAT_ID=os.getenv("TELEGRAM_CHAT_ID","").strip()
 DEX="https://api.dexscreener.com"
 GECKO="https://api.geckoterminal.com/api/v2"
+CMC_BASE="https://pro-api.coinmarketcap.com/public-api"
 TELEGRAM_PUBLIC_ENABLED=os.getenv("TELEGRAM_PUBLIC_ENABLED","true").lower() in ("1","true","yes","on")
 TELEGRAM_POLL_SECONDS=max(180,int(os.getenv("TELEGRAM_POLL_SECONDS","300")))
