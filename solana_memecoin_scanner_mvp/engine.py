@@ -19,7 +19,12 @@ def normalize_pair(p,src):
 
 def normalize_cmc_pair(p):
     mint=p.get("base_asset_contract_address")
-    if not mint:return None
+    # Ignore common quote assets when a pool is oriented with SOL/stables as its base.
+    if not mint or mint in {
+        "So11111111111111111111111111111111111111112",
+        "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"
+    }:return None
     quotes=p.get("quote") or []
     q=quotes[0] if isinstance(quotes,list) and quotes else (quotes.get("USD",{}) if isinstance(quotes,dict) else {})
     return {"mint":mint,"name":p.get("base_asset_name"),"symbol":p.get("base_asset_symbol"),
