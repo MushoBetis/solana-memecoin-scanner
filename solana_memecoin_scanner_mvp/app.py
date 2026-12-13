@@ -60,7 +60,7 @@ with t3:
         st.info("Aún no hay señales.")
     else:
         signals_view=sig.copy()
-        signals_view=signals_view.sort_values("id",ascending=False).drop_duplicates("mint",keep="first")
+        signals_view=signals_view.sort_values("id",ascending=False).drop_duplicates("mint",keep="first").sort_values("score",ascending=False)
         if not tokens.empty:
             token_names=tokens[["mint","symbol","name","url"]].drop_duplicates("mint")
             signals_view=signals_view.merge(token_names,on="mint",how="left")
