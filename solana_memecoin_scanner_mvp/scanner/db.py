@@ -23,7 +23,6 @@ def init():
           last_market_check TEXT, PRIMARY KEY(username,post_id));
         CREATE INDEX IF NOT EXISTS idx_tg_posts_mint ON telegram_posts(mint);
         ''')
-        # Lightweight schema migration for users upgrading an existing local database.
         cols={r[1] for r in c.execute("PRAGMA table_info(telegram_posts)").fetchall()}
         for name,sqltype in (("reported_volume","REAL"),("reported_holders","INTEGER"),("reported_top10_pct","REAL")):
             if name not in cols:
@@ -32,12 +31,25 @@ def init():
 def put_token(t):
     with conn() as c:
         c.execute('''INSERT INTO tokens VALUES(:mint,:name,:symbol,:source,:url,:pool,:dex,:price,:liquidity,:volume24,:buys5m,:sells5m,:updated)
-        ON CONFLICT(mint) DO UPDATE SET name=excluded.name,symbol=excluded.symbol,url=COALESCE(excluded.url,tokens.url),pool=COALESCE(excluded.pool,tokens.pool),dex=COALESCE(excluded.dex,tokens.dex),price=excluded.price,liquidity=excluded.liquidity,volume24=excluded.volume24,buys5m=excluded.buys5m,sells5m=excluded.sells5m,updated=excluded.updated''',t)
+        ON CONFLICT(mint) DO UPDATE SET
+        name=COALESCE(excluded.name,tokens.name),
+        symbol=COALESCE(excluded.symbol,tokens.symbol),
+        source=CASE WHEN excluded.source='CoinMarketCap' OR tokens.source IS NULL OR tokens.source='GeckoTerminal' THEN excluded.source ELSE tokens.source END,
+        url=CASE WHEN tokens.source='CoinMarketCap' THEN tokens.url WHEN excluded.source='CoinMarketCap' THEN excluded.url ELSE COALESCE(excluded.url,tokens.url) END,
+        pool=CASE WHEN tokens.source='CoinMarketCap' THEN tokens.pool WHEN excluded.source='CoinMarketCap' THEN excluded.pool ELSE COALESCE(tokens.pool,excluded.pool) END,
+        dex=COALESCE(excluded.dex,tokens.dex),price=excluded.price,liquidity=excluded.liquidity,
+        volume24=excluded.volume24,buys5m=excluded.buys5m,sells5m=excluded.sells5m,updated=excluded.updated''',t)
+
 def snapshot(t):
     with conn() as c: c.execute("INSERT INTO snapshots VALUES(?,?,?,?,?,?,?)",(t["mint"],t["updated"],t["price"],t["liquidity"],t["volume24"],t["buys5m"],t["sells5m"]))
+
 def put_candles(pool,rows):
     with conn() as c:
-        for r in rows: c.execute("INSERT OR IGNORE INTO candles VALUES(?,?,?,?,?,?,?)",(pool,int(r[0]),*map(float,r[1:6])))
+        for r in rows:
+            c.execute("""INSERT INTO candles VALUES(?,?,?,?,?,?,?)
+            ON CONFLICT(pool,ts) DO UPDATE SET open=excluded.open,high=excluded.high,low=excluded.low,close=excluded.close,volume=excluded.volume""",
+            (pool,int(r[0]),*map(float,r[1:6])))
+
 def tokens():
     with conn() as c: return pd.read_sql_query("SELECT * FROM tokens ORDER BY updated DESC",c)
 def candles(pool):
@@ -65,7 +77,6 @@ def save_public_post(label, username, p, seen_at):
 
 def telegram_posts(limit=500):
     with conn() as c: return pd.read_sql_query("SELECT * FROM telegram_posts ORDER BY COALESCE(posted_at,seen_at) DESC LIMIT ?",c,params=(limit,))
-
 def telegram_channels():
     with conn() as c: return pd.read_sql_query("SELECT * FROM telegram_channels ORDER BY label",c)
 
