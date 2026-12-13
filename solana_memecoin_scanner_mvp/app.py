@@ -55,8 +55,37 @@ with t2:
             else:st.info("Aún no hay velas OHLCV disponibles. Se intenta CoinMarketCap primero y GeckoTerminal como alternativa.")
     else:st.info("Aún no hay tokens para analizar.")
 with t3:
-    st.write("Las fases son filtros experimentales, no recomendaciones de compra.")
-    st.dataframe(sig,use_container_width=True,hide_index=True) if not sig.empty else st.info("Aún no hay señales.")
+    st.write("Las fases son filtros experimentales, no recomendaciones de compra. La puntuación combina aportaciones continuas de indicadores; no es una probabilidad de éxito.")
+    if sig.empty:
+        st.info("Aún no hay señales.")
+    else:
+        signals_view=sig.copy()
+        signals_view=signals_view.sort_values("id",ascending=False).drop_duplicates("mint",keep="first")
+        if not tokens.empty:
+            token_names=tokens[["mint","symbol","name","url"]].drop_duplicates("mint")
+            signals_view=signals_view.merge(token_names,on="mint",how="left")
+        else:
+            signals_view["symbol"]=None;signals_view["name"]=None;signals_view["url"]=None
+        signals_view["token"]=signals_view.apply(lambda r: (str(r.get("symbol") or r.get("name") or "Token") + " · " + str(r["mint"])[:6] + "…" + str(r["mint"])[-4:]),axis=1)
+        signals_view["score_display"]=signals_view["score"].map(lambda v: f"{float(v):.2f}/100")
+        signals_view["reason"]=signals_view["reason"].fillna("Sin descripción")
+        signals_view=signals_view.rename(columns={"stage":"Fase","reason":"Indicadores y aportación","mint":"Contrato","url":"Abrir token"})
+        signals_view=signals_view[["token","score_display","Fase","Indicadores y aportación","Contrato","Abrir token"]]
+        st.dataframe(
+            signals_view,
+            use_container_width=True,
+            hide_index=True,
+            height=min(620, 90+len(signals_view)*58),
+            column_config={
+                "token":st.column_config.TextColumn("Token",width="medium"),
+                "score_display":st.column_config.TextColumn("Puntuación",width="small",help="Puntuación continua de 0 a 100. No representa probabilidad."),
+                "Fase":st.column_config.TextColumn("Fase",width="small"),
+                "Indicadores y aportación":st.column_config.TextColumn("Indicadores y aportación",width="large"),
+                "Contrato":st.column_config.TextColumn("Contrato",width="medium"),
+                "Abrir token":st.column_config.LinkColumn("Gráfico",display_text="Abrir mercado",width="medium")
+            }
+        )
+        st.caption("Se muestra la señal más reciente de cada contrato. Se ha retirado ts de la vista para dar espacio a la puntuación y a la explicación. Las aportaciones parciales muestran qué factores contribuyen al resultado.")
 with t4:
     st.subheader("Estado de los canales públicos")
     if channels.empty:st.info("Todavía no se ha consultado Telegram.")
