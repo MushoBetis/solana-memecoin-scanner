@@ -2,7 +2,7 @@
 
 ## 1. Qué hace y qué no hace
 
-El programa recopila datos de mercado de DexScreener y GeckoTerminal, lee publicaciones visibles en las páginas públicas de cuatro canales de Telegram y cruza los contratos de Solana encontrados con los datos del mercado. Guarda la información en una base SQLite local y la presenta en un dashboard.
+El programa prioriza CoinMarketCap DEX para descubrir pares Solana y consultar datos de mercado/velas; utiliza DexScreener si CoinMarketCap no encuentra el contrato y GeckoTerminal como respaldo de pools y OHLCV. También lee publicaciones visibles en las páginas públicas de cuatro canales de Telegram y cruza los contratos de Solana encontrados con los datos del mercado. Guarda la información en una base SQLite local y la presenta en un dashboard.
 
 No compra ni vende tokens, no conecta wallets, no firma transacciones y no necesita claves privadas. Tampoco garantiza que detecte todos los lanzamientos ni todas las publicaciones.
 
@@ -16,7 +16,7 @@ No compra ni vende tokens, no conecta wallets, no firma transacciones y no neces
 6. Cuando Streamlit arranque, el navegador debería abrir `http://localhost:8501`. Si no ocurre, escribe esa dirección manualmente.
 7. Deja abierta la consola y evita que Windows suspenda el equipo si quieres que siga recopilando datos.
 
-No hacen falta claves API para DexScreener, GeckoTerminal ni para leer las páginas públicas de Telegram. La conexión a Internet sí es necesaria.
+No hace falta API key para los endpoints públicos keyless de CoinMarketCap utilizados, DexScreener, GeckoTerminal ni para leer las páginas públicas de Telegram. La conexión a Internet sí es necesaria.
 
 ### Si Windows bloquea el archivo
 
@@ -34,19 +34,19 @@ En la barra lateral puedes forzar un ciclo de mercado o una consulta de los cana
 
 ### Ranking mercado
 
-Es el universo de tokens y pools que el scanner ha conseguido descubrir. Mira especialmente:
+Es el universo de tokens y pools que el scanner ha conseguido descubrir, priorizando CoinMarketCap DEX. Mira especialmente:
 
 - **Contrato (mint):** identificador real del token. Úsalo para evitar confundir monedas con el mismo ticker.
 - **Liquidez:** profundidad disponible en el pool; una liquidez baja puede hacer que una salida mueva mucho el precio.
-- **Volumen 24h:** actividad agregada reportada por DexScreener.
+- **Volumen 24h:** actividad agregada reportada por la fuente indicada en la columna Fuente.
 - **Buys/Sells 5m:** conteo de compras y ventas de la ventana de cinco minutos. Es una aproximación de presión, no un análisis de cada wallet.
-- **Fuente:** permite saber si se descubrió por DexScreener o GeckoTerminal.
+- **Fuente:** permite saber si se descubrió por CoinMarketCap, DexScreener o GeckoTerminal.
 
 El descubrimiento es parcial: perfiles/boosts recientes y nuevos pools no equivalen a un listado completo de todos los tokens de Solana.
 
 ### Tokens e indicadores
 
-Selecciona un token para ver el contrato, el enlace de DexScreener, el gráfico OHLCV y los indicadores calculados con las velas disponibles.
+Selecciona un token para ver el contrato, el enlace de CoinMarketCap DEX (o DexScreener si CMC no lo encuentra), el gráfico OHLCV y los indicadores calculados con las velas disponibles.
 
 - **EMA 9/21/50:** medias exponenciales rápidas, intermedias y lentas. EMA9 por encima de EMA21 puede indicar aceleración, pero en tokens ilíquidos también genera cruces falsos.
 - **MACD:** compara medias exponenciales para observar dirección y aceleración del momentum. Puede retrasarse en movimientos explosivos.
@@ -91,7 +91,7 @@ El scanner intenta extraer:
 - Primer precio capturado, precio actual y máximo múltiplo observado en sondeos posteriores.
 - Puntuación y fase técnica cuando existe histórico OHLCV suficiente.
 
-**Los datos de MC, liquidez, volumen, holders y Top 10 publicados por el caller son autodeclarados; no se consideran verificados on-chain.** Contrástalos con DexScreener y otras fuentes antes de confiar en ellos.
+**Los datos de MC, liquidez, volumen, holders y Top 10 publicados por el caller son autodeclarados; no se consideran verificados on-chain.** Contrástalos con CoinMarketCap DEX, DexScreener y otras fuentes antes de confiar en ellos.
 
 #### Filtros de las llamadas
 
