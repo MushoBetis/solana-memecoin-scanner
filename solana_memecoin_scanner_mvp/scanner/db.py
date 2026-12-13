@@ -36,7 +36,7 @@ def put_token(t):
         symbol=COALESCE(excluded.symbol,tokens.symbol),
         source=CASE WHEN excluded.source='CoinMarketCap' OR tokens.source IS NULL OR tokens.source='GeckoTerminal' THEN excluded.source ELSE tokens.source END,
         url=CASE WHEN tokens.source='CoinMarketCap' THEN tokens.url WHEN excluded.source='CoinMarketCap' THEN excluded.url ELSE COALESCE(excluded.url,tokens.url) END,
-        pool=CASE WHEN tokens.source='CoinMarketCap' THEN tokens.pool WHEN excluded.source='CoinMarketCap' THEN excluded.pool ELSE COALESCE(tokens.pool,excluded.pool) END,
+        pool=CASE WHEN tokens.source='CoinMarketCap' THEN tokens.pool WHEN excluded.source='CoinMarketCap' OR tokens.source='GeckoTerminal' THEN excluded.pool ELSE COALESCE(tokens.pool,excluded.pool) END,
         dex=COALESCE(excluded.dex,tokens.dex),price=excluded.price,liquidity=excluded.liquidity,
         volume24=excluded.volume24,buys5m=excluded.buys5m,sells5m=excluded.sells5m,updated=excluded.updated''',t)
 
