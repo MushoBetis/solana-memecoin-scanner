@@ -82,17 +82,22 @@ def fetch_channel(username):
             if not msg: continue
             data_post = msg.get("data-post", "")
             post_id = data_post.rsplit('/', 1)[-1] if data_post else None
-            text_el = wrap.select_one(".tgme_widget_message_text")
+            # Telegram may render ordinary text and media captions with different classes.
+            text_el = wrap.select_one(".tgme_widget_message_text, .tgme_widget_message_caption")
             text = text_el.get_text(" ", strip=True) if text_el else ""
+            # Some callers put the contract behind a clickable link instead of printing it.
+            hrefs = [a.get("href", "") for a in wrap.select("a[href]")]
+            searchable = " ".join([text, *hrefs])
             time_el = wrap.select_one(".tgme_widget_message_date time")
             posted_at = time_el.get("datetime") if time_el else None
             link_el = wrap.select_one(".tgme_widget_message_date")
             post_url = link_el.get("href") if link_el else (f"https://t.me/{username}/{post_id}" if post_id else url)
-            parsed = parse_message_text(text)
-            # Only contract-bearing posts can be reliably joined to a Solana token.
-            if not post_id or not text: continue
+            parsed = parse_message_text(searchable)
+            # Only contract-bearing posts are stored, including contracts found in link URLs.
+            if not post_id or not parsed.get("mint"): continue
             posts.append({
-                "post_id": str(post_id), "posted_at": posted_at, "text": text[:6000],
+                "post_id": str(post_id), "posted_at": posted_at,
+                "text": (text or searchable)[:6000],
                 "url": post_url, **parsed,
             })
         return {"username": username, "status": "ok", "error": None, "checked": checked, "posts": posts}
