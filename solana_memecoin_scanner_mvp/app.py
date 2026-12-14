@@ -32,7 +32,7 @@ if TELEGRAM_PUBLIC_ENABLED and time.time()-st.session_state.last_tg>=TELEGRAM_PO
     except Exception as e:st.warning(f"Consulta Telegram incompleta: {e}")
 tokens=db.tokens(); sig=db.signals(); calls=db.telegram_posts(); channels=db.telegram_channels(); stats=db.caller_stats()
 a,b,c,d=st.columns(4);a.metric("Tokens",len(tokens));b.metric("Pools con liquidez",int((tokens.liquidity.fillna(0)>0).sum()) if len(tokens) else 0);c.metric("Señales técnicas",len(sig));d.metric("Calls Telegram",len(calls))
-t1,t2,t3,t4=st.tabs(["Ranking mercado","Tokens e indicadores","Señales técnicas","Telegram callers"])
+t1,t2,t3,t4=st.tabs(["Ranking mercado","Tokens e indicadores","Telegram callers","Señales técnicas"])
 with t1:
     if tokens.empty:st.info("Todavía no hay tokens descubiertos.")
     else:
@@ -55,38 +55,6 @@ with t2:
             else:st.info("Aún no hay velas OHLCV disponibles. Se intenta CoinMarketCap primero y GeckoTerminal como alternativa.")
     else:st.info("Aún no hay tokens para analizar.")
 with t3:
-    st.write("Las fases son filtros experimentales, no recomendaciones de compra. La puntuación combina aportaciones continuas de indicadores; no es una probabilidad de éxito.")
-    if sig.empty:
-        st.info("Aún no hay señales.")
-    else:
-        signals_view=sig.copy()
-        signals_view=signals_view.sort_values("id",ascending=False).drop_duplicates("mint",keep="first").sort_values("score",ascending=False)
-        if not tokens.empty:
-            token_names=tokens[["mint","symbol","name","url"]].drop_duplicates("mint")
-            signals_view=signals_view.merge(token_names,on="mint",how="left")
-        else:
-            signals_view["symbol"]=None;signals_view["name"]=None;signals_view["url"]=None
-        signals_view["token"]=signals_view.apply(lambda r: (str(r.get("symbol") or r.get("name") or "Token") + " · " + str(r["mint"])[:6] + "…" + str(r["mint"])[-4:]),axis=1)
-        signals_view["score_display"]=signals_view["score"].map(lambda v: f"{float(v):.2f}/100")
-        signals_view["reason"]=signals_view["reason"].fillna("Sin descripción")
-        signals_view=signals_view.rename(columns={"stage":"Fase","reason":"Indicadores y aportación","mint":"Contrato","url":"Abrir token"})
-        signals_view=signals_view[["token","score_display","Fase","Indicadores y aportación","Contrato","Abrir token"]]
-        st.dataframe(
-            signals_view,
-            use_container_width=True,
-            hide_index=True,
-            height=min(620, 90+len(signals_view)*58),
-            column_config={
-                "token":st.column_config.TextColumn("Token",width="medium"),
-                "score_display":st.column_config.TextColumn("Puntuación",width="small",help="Puntuación continua de 0 a 100. No representa probabilidad."),
-                "Fase":st.column_config.TextColumn("Fase",width="small"),
-                "Indicadores y aportación":st.column_config.TextColumn("Indicadores y aportación",width="large"),
-                "Contrato":st.column_config.TextColumn("Contrato",width="medium"),
-                "Abrir token":st.column_config.LinkColumn("Gráfico",display_text="Abrir mercado",width="medium")
-            }
-        )
-        st.caption("Se muestra la señal más reciente de cada contrato. Se ha retirado ts de la vista para dar espacio a la puntuación y a la explicación. Las aportaciones parciales muestran qué factores contribuyen al resultado.")
-with t4:
     st.subheader("Estado de los canales públicos")
     if channels.empty:st.info("Todavía no se ha consultado Telegram.")
     else:
@@ -125,3 +93,36 @@ with t4:
         st.caption(f"{int((show.filter_status=='PASA FILTROS').sum())} llamadas pasan los filtros; {int((show.filter_status=='PENDIENTE DE DATOS').sum())} siguen pendientes de datos.")
         st.dataframe(show[["filter_status","label","posted_at","symbol","mint","reported_mcap","reported_liquidity","reported_volume","reported_holders","reported_top10_pct","entry_price","current_price","max_multiple","capture_delay_min","technical_score","technical_stage","message_url"]],use_container_width=True,hide_index=True)
         st.caption("Se guardan únicamente mensajes que contienen un contrato Solana reconocible. MC, volumen, holders y Top 10 proceden del propio mensaje y no están verificados on-chain. Los mensajes sin CA no se clasifican automáticamente para evitar asociar tickers ambiguos.")
+
+with t4:
+    st.write("Las fases son filtros experimentales, no recomendaciones de compra. La puntuación combina aportaciones continuas de indicadores; no es una probabilidad de éxito.")
+    if sig.empty:
+        st.info("Aún no hay señales.")
+    else:
+        signals_view=sig.copy()
+        signals_view=signals_view.sort_values("id",ascending=False).drop_duplicates("mint",keep="first").sort_values("score",ascending=False)
+        if not tokens.empty:
+            token_names=tokens[["mint","symbol","name","url"]].drop_duplicates("mint")
+            signals_view=signals_view.merge(token_names,on="mint",how="left")
+        else:
+            signals_view["symbol"]=None;signals_view["name"]=None;signals_view["url"]=None
+        signals_view["token"]=signals_view.apply(lambda r: (str(r.get("symbol") or r.get("name") or "Token") + " · " + str(r["mint"])[:6] + "…" + str(r["mint"])[-4:]),axis=1)
+        signals_view["score_display"]=signals_view["score"].map(lambda v: f"{float(v):.2f}/100")
+        signals_view["reason"]=signals_view["reason"].fillna("Sin descripción")
+        signals_view=signals_view.rename(columns={"stage":"Fase","reason":"Indicadores y aportación","mint":"Contrato","url":"Abrir token"})
+        signals_view=signals_view[["token","score_display","Fase","Indicadores y aportación","Contrato","Abrir token"]]
+        st.dataframe(
+            signals_view,
+            use_container_width=True,
+            hide_index=True,
+            height=min(620, 90+len(signals_view)*58),
+            column_config={
+                "token":st.column_config.TextColumn("Token",width="medium"),
+                "score_display":st.column_config.TextColumn("Puntuación",width="small",help="Puntuación continua de 0 a 100. No representa probabilidad."),
+                "Fase":st.column_config.TextColumn("Fase",width="small"),
+                "Indicadores y aportación":st.column_config.TextColumn("Indicadores y aportación",width="large"),
+                "Contrato":st.column_config.TextColumn("Contrato",width="medium"),
+                "Abrir token":st.column_config.LinkColumn("Gráfico",display_text="Abrir mercado",width="medium")
+            }
+        )
+        st.caption("Se muestra la señal más reciente de cada contrato. Se ha retirado ts de la vista para dar espacio a la puntuación y a la explicación. Las aportaciones parciales muestran qué factores contribuyen al resultado.")
