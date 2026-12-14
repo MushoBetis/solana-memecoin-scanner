@@ -105,10 +105,8 @@ def public_telegram_cycle():
     if calls.empty:return {"status":"ok","new_posts":new_posts,"channels":channel_results}
     unique=calls.dropna(subset=["mint"]).drop_duplicates("mint")
     if unique.empty:return {"status":"ok","new_posts":new_posts,"channels":channel_results}
-    start=(int(time.time()//TELEGRAM_POLL_SECONDS)*12)%len(unique)
-    order=[(start+i)%len(unique) for i in range(min(12,len(unique)))]
-    recent=unique.iloc[order]
-    for _,call in recent.iterrows():
+    # Analyse every distinct contract-bearing token found in the public channel feed.
+    for _,call in unique.iterrows():
         mint=call.mint
         token_row=db.tokens()
         found=token_row[token_row.mint==mint] if not token_row.empty else token_row
@@ -139,7 +137,10 @@ def public_telegram_cycle():
                 if not rows:rows=ohlcv(t.pool)
                 if rows:db.put_candles(t.pool,rows)
                 candles=db.candles(t.pool)
-            if not candles.empty:pts,stage,_=score(candles,float(t.liquidity or 0),int(t.buys5m or 0),int(t.sells5m or 0))
+            if not candles.empty:
+                pts,stage,reason=score(candles,float(t.liquidity or 0),int(t.buys5m or 0),int(t.sells5m or 0))
+                if stage in ("PREPARACIÓN","ACTIVACIÓN","CONFIRMACIÓN"):
+                    db.save_signal(mint,checked,stage,pts,reason)
         matching=calls[calls.mint==mint]
         for _,post in matching.iterrows():
             db.update_call_market(post.username,post.post_id,entry_price=float(t.price) if pd.notna(t.price) and float(t.price)>0 else None,
