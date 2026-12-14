@@ -1,4 +1,4 @@
-import time,streamlit as st,pandas as pd,plotly.express as px
+import time,threading,streamlit as st,pandas as pd,plotly.express as px
 from streamlit_autorefresh import st_autorefresh
 from scanner import db
 from scanner.config import POLL_SECONDS,MIN_LIQUIDITY_USD,TELEGRAM_POLL_SECONDS,TELEGRAM_PUBLIC_ENABLED
@@ -6,30 +6,51 @@ from engine import cycle,public_telegram_cycle
 from scanner.indicators import enrich
 st.set_page_config(page_title="Solana Memecoin Scanner",page_icon="🛰️",layout="wide")
 db.init()
+
+@st.cache_resource
+def start_background_scanner():
+    status={"market":"Pendiente","telegram":"Pendiente"}
+    def worker():
+        next_market=0
+        next_telegram=0
+        while True:
+            current=time.time()
+            if current>=next_market:
+                try:
+                    cycle()
+                    status["market"]="OK · "+time.strftime("%H:%M:%S")
+                except Exception as e:
+                    status["market"]="Error · "+str(e)[:180]
+                next_market=time.time()+POLL_SECONDS
+            if TELEGRAM_PUBLIC_ENABLED and current>=next_telegram:
+                try:
+                    result=public_telegram_cycle()
+                    status["telegram"]="OK · "+time.strftime("%H:%M:%S")+f" · {result.get('new_posts',0)} nuevas"
+                except Exception as e:
+                    status["telegram"]="Error · "+str(e)[:180]
+                next_telegram=time.time()+TELEGRAM_POLL_SECONDS
+            time.sleep(2)
+    threading.Thread(target=worker,daemon=True,name="scanner-background-worker").start()
+    return status
+
+worker_status=start_background_scanner()
 st.title("🛰️ Solana Memecoin Scanner")
 st.caption("MVP · CoinMarketCap prioritario · DexScreener alternativo · sin wallet")
-if "last" not in st.session_state:st.session_state.last=0
-if "last_tg" not in st.session_state:st.session_state.last_tg=0
 with st.sidebar:
     st.write(f"Mercado: {POLL_SECONDS}s | Telegram público: {TELEGRAM_POLL_SECONDS}s | Liquidez mínima: ${MIN_LIQUIDITY_USD:,.0f}")
     if st.button("Ejecutar ciclo de mercado ahora",type="primary"):
         with st.spinner("Consultando CoinMarketCap, DexScreener y GeckoTerminal..."):
-            try:cycle();st.session_state.last=time.time();st.success("Ciclo de mercado completado")
+            try:cycle();st.success("Ciclo de mercado completado")
             except Exception as e:st.error(str(e))
     if TELEGRAM_PUBLIC_ENABLED and st.button("Consultar canales públicos ahora"):
         with st.spinner("Leyendo las vistas públicas de Telegram sin iniciar sesión..."):
             try:
-                result=public_telegram_cycle();st.session_state.last_tg=time.time()
+                result=public_telegram_cycle()
                 st.success(f"Consulta completada. Nuevas llamadas detectadas: {result['new_posts']}")
             except Exception as e:st.error(str(e))
     st.caption("El proceso debe permanecer abierto para seguir recopilando datos. Telegram público no requiere cuenta, sesión ni cookies.")
 st_autorefresh(interval=POLL_SECONDS*1000,key="refresh")
-if time.time()-st.session_state.last>=POLL_SECONDS:
-    try:cycle();st.session_state.last=time.time()
-    except Exception as e:st.warning(f"Actualización de mercado incompleta: {e}")
-if TELEGRAM_PUBLIC_ENABLED and time.time()-st.session_state.last_tg>=TELEGRAM_POLL_SECONDS:
-    try:public_telegram_cycle();st.session_state.last_tg=time.time()
-    except Exception as e:st.warning(f"Consulta Telegram incompleta: {e}")
+st.caption(f"Motor en segundo plano · Mercado: {worker_status['market']} · Telegram: {worker_status['telegram'] if TELEGRAM_PUBLIC_ENABLED else 'Desactivado'}")
 tokens=db.tokens(); sig=db.signals(); calls=db.telegram_posts(); channels=db.telegram_channels(); stats=db.caller_stats()
 a,b,c,d=st.columns(4);a.metric("Tokens",len(tokens));b.metric("Pools con liquidez",int((tokens.liquidity.fillna(0)>0).sum()) if len(tokens) else 0);c.metric("Señales técnicas",len(sig));d.metric("Calls Telegram",len(calls))
 t1,t2,t3,t4=st.tabs(["Ranking mercado","Tokens e indicadores","Telegram callers","Señales técnicas"])
