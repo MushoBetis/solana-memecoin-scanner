@@ -105,8 +105,12 @@ def public_telegram_cycle():
     if calls.empty:return {"status":"ok","new_posts":new_posts,"channels":channel_results}
     unique=calls.dropna(subset=["mint"]).drop_duplicates("mint")
     if unique.empty:return {"status":"ok","new_posts":new_posts,"channels":channel_results}
-    # Analyse every distinct contract-bearing token found in the public channel feed.
-    for _,call in unique.iterrows():
+    # Keep Telegram capture complete, but analyse contracts in bounded rotating batches
+    # so the synchronous Streamlit refresh cannot be blocked by up to 160 lookups.
+    start=(int(time.time()//TELEGRAM_POLL_SECONDS)*12)%len(unique)
+    order=[(start+i)%len(unique) for i in range(min(12,len(unique)))]
+    recent=unique.iloc[order]
+    for _,call in recent.iterrows():
         mint=call.mint
         token_row=db.tokens()
         found=token_row[token_row.mint==mint] if not token_row.empty else token_row
