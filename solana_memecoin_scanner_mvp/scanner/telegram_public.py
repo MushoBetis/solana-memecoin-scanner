@@ -8,7 +8,6 @@ from bs4 import BeautifulSoup
 
 CHANNELS = {
     "Alpha X100 Callers": "AlphaX100Callers",
-    "THE DEFI INVESTOR": "the_defi_investor",
     "Memes Don't Lies": "MemesDontLies",
     "KOL Signal": "kolsignal",
 }
