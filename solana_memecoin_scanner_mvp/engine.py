@@ -101,38 +101,41 @@ def public_telegram_cycle():
             if not p.get("mint"):continue
             if db.save_public_post(result.get("label",result["username"]),result["username"],p,checked):new_posts+=1
 
-    calls=db.telegram_posts(160)
+    calls=db.telegram_posts(1000)
     if calls.empty:return {"status":"ok","new_posts":new_posts,"channels":channel_results}
-    unique=calls.dropna(subset=["mint"]).drop_duplicates("mint")
+    unique=calls.dropna(subset=["mint"]).copy()
     if unique.empty:return {"status":"ok","new_posts":new_posts,"channels":channel_results}
-    # Keep Telegram capture complete, but analyse contracts in bounded rotating batches
-    # so the synchronous Streamlit refresh cannot be blocked by up to 160 lookups.
-    start=(int(time.time()//TELEGRAM_POLL_SECONDS)*12)%len(unique)
-    order=[(start+i)%len(unique) for i in range(min(12,len(unique)))]
-    recent=unique.iloc[order]
+    # Track the stalest contracts first, in bounded batches. This keeps old calls
+    # under observation instead of only refreshing the newest Telegram messages.
+    unique["check_sort"]=pd.to_datetime(unique.last_market_check,errors="coerce",utc=True)
+    unique=unique.sort_values("check_sort",ascending=True,na_position="first").drop_duplicates("mint",keep="first")
+    recent=unique.head(20)
     for _,call in recent.iterrows():
         mint=call.mint
         token_row=db.tokens()
         found=token_row[token_row.mint==mint] if not token_row.empty else token_row
-        if found.empty:
-            # Try CMC by exact contract first; fall back to DexScreener.
-            cmc_pairs=cmc_pairs_for_token(mint)
-            cmc_tokens=[normalize_cmc_pair(p) for p in cmc_pairs]
-            cmc_tokens=[t for t in cmc_tokens if t and t.get("pool")]
-            if cmc_tokens:
-                t=max(cmc_tokens,key=lambda x:x["liquidity"])
-                db.put_token(t);db.snapshot(t)
-            else:
-                pairs=dex_pairs(mint)
-                sol=[p for p in pairs if p.get("chainId")=="solana"]
-                if sol:
-                    pair=max(sol,key=lambda p:num((p.get("liquidity") or {}).get("usd")))
-                    t=normalize_pair(pair,"DexScreener")
-                    if t.get("mint"):db.put_token(t);db.snapshot(t)
-            token_row=db.tokens()
-            found=token_row[token_row.mint==mint] if not token_row.empty else token_row
-        if found.empty:continue
-        t=found.iloc[0]
+        previous=found.iloc[0] if not found.empty else None
+
+        # Refresh the quote on every tracking pass: a stored token row alone is stale
+        # and would otherwise freeze the card's current price and historical maximum.
+        t=None
+        cmc_pairs=cmc_pairs_for_token(mint)
+        cmc_tokens=[normalize_cmc_pair(p) for p in cmc_pairs]
+        cmc_tokens=[x for x in cmc_tokens if x and x.get("pool")]
+        if cmc_tokens:
+            t=max(cmc_tokens,key=lambda x:x["liquidity"])
+        else:
+            pairs=dex_pairs(mint)
+            sol=[p for p in pairs if p.get("chainId")=="solana"]
+            if sol:
+                pair=max(sol,key=lambda p:num((p.get("liquidity") or {}).get("usd")))
+                t=normalize_pair(pair,"DexScreener")
+        if t and t.get("mint"):
+            db.put_token(t)
+            db.snapshot(t)
+        elif previous is not None:
+            t=previous
+        if t is None:continue
         pts=None;stage=None
         if isinstance(t.pool,str) and t.pool:
             candles=db.candles(t.pool)
