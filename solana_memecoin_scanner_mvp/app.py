@@ -138,7 +138,7 @@ with t3:
                     (metrics[3],"Rendimiento actual",current_multiple),
                     (metrics[4],"Máximo desde llamada",post.max_multiple),
                 ]:
-                    if pd.notna(value) if value is not None else False:
+                    if value is not None and pd.notna(value):
                         rendered=f"${float(value):,.0f}" if title in ("MC reportada","Liquidez reportada","Precio actual") else f"{float(value):.2f}x"
                         help_text="Mayor múltiplo observado desde que el scanner capturó el precio de entrada. Se conserva aunque el precio después caiga." if title=="Máximo desde llamada" else None
                         col.metric(title,rendered,help=help_text)
