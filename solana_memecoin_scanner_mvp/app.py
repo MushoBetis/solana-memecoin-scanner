@@ -129,18 +129,23 @@ with t3:
                 message=str(post.message) if pd.notna(post.message) else ""
                 if message:
                     st.write(message[:900]+("…" if len(message)>900 else ""))
-                metrics=st.columns(4)
+                current_multiple=(float(post.current_price)/float(post.entry_price)) if pd.notna(post.current_price) and pd.notna(post.entry_price) and float(post.entry_price)>0 else None
+                metrics=st.columns(5)
                 for col,title,value in [
                     (metrics[0],"MC reportada",post.reported_mcap),
                     (metrics[1],"Liquidez reportada",post.reported_liquidity),
-                    (metrics[2],"Precio capturado",post.current_price),
-                    (metrics[3],"Máximo observado",post.max_multiple),
+                    (metrics[2],"Precio actual",post.current_price),
+                    (metrics[3],"Rendimiento actual",current_multiple),
+                    (metrics[4],"Máximo desde llamada",post.max_multiple),
                 ]:
-                    if pd.notna(value):
-                        rendered=f"${float(value):,.0f}" if title!="Máximo observado" else f"{float(value):.2f}x"
-                        col.metric(title,rendered)
+                    if pd.notna(value) if value is not None else False:
+                        rendered=f"${float(value):,.0f}" if title in ("MC reportada","Liquidez reportada","Precio actual") else f"{float(value):.2f}x"
+                        help_text="Mayor múltiplo observado desde que el scanner capturó el precio de entrada. Se conserva aunque el precio después caiga." if title=="Máximo desde llamada" else None
+                        col.metric(title,rendered,help=help_text)
                     else:
                         col.caption(f"{title}: —")
+                if pd.notna(post.last_market_check):
+                    st.caption(f"Último seguimiento de precio: {post.last_market_check} · Se actualiza por tandas; no es un máximo tick a tick.")
                 st.code(str(post.mint),language=None)
                 links=st.columns(2)
                 if pd.notna(post.message_url) and str(post.message_url).startswith("http"):
