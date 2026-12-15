@@ -4,6 +4,7 @@ from scanner import db
 from scanner.config import POLL_SECONDS,MIN_LIQUIDITY_USD,TELEGRAM_POLL_SECONDS,TELEGRAM_PUBLIC_ENABLED
 from engine import cycle,public_telegram_cycle
 from scanner.indicators import enrich
+from scanner.telegram_public import CHANNELS
 st.set_page_config(page_title="Solana Memecoin Scanner",page_icon="🛰️",layout="wide")
 db.init()
 
@@ -76,44 +77,88 @@ with t2:
             else:st.info("Aún no hay velas OHLCV disponibles. Se intenta CoinMarketCap primero y GeckoTerminal como alternativa.")
     else:st.info("Aún no hay tokens para analizar.")
 with t3:
-    st.subheader("Estado de los canales públicos")
-    if channels.empty:st.info("Todavía no se ha consultado Telegram.")
+    st.subheader("Muro de callers · últimas llamadas con contrato")
+    st.caption("Un único feed cronológico con las publicaciones de Alpha X100 Callers, Memes Don't Lies y KOL Signal. Solo aparecen mensajes donde se ha detectado una dirección de contrato Solana.")
+
+    # Keep only the three configured sources; historical records from removed channels stay in the DB.
+    active_usernames=set(CHANNELS.values())
+    wall=calls[calls.username.isin(active_usernames)].copy() if not calls.empty else calls.copy()
+
+    # Three compact source panels make channel health visible at a glance.
+    status_by_user={r.username:r for r in channels.itertuples()} if not channels.empty else {}
+    count_by_user=wall.groupby("username").size().to_dict() if not wall.empty else {}
+    source_cols=st.columns(3)
+    for col,(label,username) in zip(source_cols,CHANNELS.items()):
+        status=status_by_user.get(username)
+        state=status.status if status else "Pendiente"
+        count=int(count_by_user.get(username,0))
+        col.metric(label,count,help="Publicaciones con contrato Solana guardadas")
+        col.caption(f"Estado: {state}")
+        if status and status.last_checked:
+            col.caption(f"Última consulta: {status.last_checked}")
+        if status and status.error:
+            col.warning(str(status.error)[:180])
+
+    st.divider()
+    if wall.empty:
+        st.info("Todavía no hay llamadas con contrato de estos tres callers. El muro se irá llenando conforme el scanner detecte nuevas publicaciones.")
     else:
-        st.dataframe(channels[["label","username","status","last_checked","post_count","error"]],use_container_width=True,hide_index=True)
-    st.caption("Estado 'preview_unavailable' significa que Telegram no ofreció un feed público parseable en esa consulta; no significa que el canal sea privado ni que haya dejado de existir.")
-    st.subheader("Calidad observada por caller")
-    if stats.empty:st.info("Se necesitan publicaciones con contrato y datos de mercado para calcular estadísticas.")
-    else:
-        stats=stats.copy()
-        stats["sample_size"]=stats.measured.map(lambda n: "Muestra pequeña" if n<20 else ("Muestra media" if n<50 else "Muestra mayor"))
-        st.dataframe(stats,use_container_width=True,hide_index=True)
-    st.caption("La muestra comienza cuando el scanner detecta una publicación. El precio de entrada es el primer precio que consigue capturar, no necesariamente el precio exacto al publicar. El máximo observado depende de la frecuencia de muestreo; no es backtest ni rentabilidad ejecutable.")
-    st.subheader("Llamadas capturadas y filtros")
-    if calls.empty:st.info("No hay calls con contrato Solana detectadas todavía.")
-    else:
-        show=calls.copy()
-        f1,f2,f3=st.columns(3)
-        min_call_liq=f1.number_input("Liquidez mínima USD",min_value=0,value=int(MIN_LIQUIDITY_USD),step=1000,key="call_liq")
-        min_call_score=f2.slider("Puntuación técnica mínima",min_value=0,max_value=100,value=60,step=5,key="call_score")
-        max_top10=f3.slider("Top 10 máximo (%)",min_value=0,max_value=100,value=100,step=5,key="call_top10")
-        actual_liq=show.entry_liquidity.combine_first(show.reported_liquidity)
-        liq_ok=actual_liq.isna() | (actual_liq>=min_call_liq)
-        score_ok=show.technical_score.isna() | (show.technical_score>=min_call_score)
-        top_ok=show.reported_top10_pct.isna() | (show.reported_top10_pct<=max_top10)
-        passed=liq_ok & score_ok & top_ok
-        pending=passed & (actual_liq.isna() | show.technical_score.isna() | show.reported_top10_pct.isna())
-        show["filter_status"]="DESCARTADA"
-        show.loc[passed & ~pending,"filter_status"]="PASA FILTROS"
-        show.loc[pending,"filter_status"]="PENDIENTE DE DATOS"
-        show=show[show.filter_status!="DESCARTADA"].copy()
-        if "posted_at" in show: show["posted_at"]=pd.to_datetime(show.posted_at,errors="coerce",utc=True)
-        if "entry_captured_at" in show:
-            captured=pd.to_datetime(show.entry_captured_at,errors="coerce",utc=True)
-            posted=pd.to_datetime(show.posted_at,errors="coerce",utc=True)
-            show["capture_delay_min"]=(captured-posted).dt.total_seconds()/60
-        st.caption(f"{int((show.filter_status=='PASA FILTROS').sum())} llamadas pasan los filtros; {int((show.filter_status=='PENDIENTE DE DATOS').sum())} siguen pendientes de datos.")
-        st.dataframe(show[["filter_status","label","posted_at","symbol","mint","reported_mcap","reported_liquidity","reported_volume","reported_holders","reported_top10_pct","entry_price","current_price","max_multiple","capture_delay_min","technical_score","technical_stage","message_url"]],use_container_width=True,hide_index=True)
-        st.caption("Se guardan únicamente mensajes que contienen un contrato Solana reconocible. MC, volumen, holders y Top 10 proceden del propio mensaje y no están verificados on-chain. Los mensajes sin CA no se clasifican automáticamente para evitar asociar tickers ambiguos.")
+        wall["posted_sort"]=pd.to_datetime(wall.posted_at,errors="coerce",utc=True)
+        wall["seen_sort"]=pd.to_datetime(wall.seen_at,errors="coerce",utc=True)
+        wall=wall.sort_values(["posted_sort","seen_sort"],ascending=False,na_position="last")
+        source_options=["Todos los callers"]+list(CHANNELS.keys())
+        selected_source=st.selectbox("Filtrar muro",source_options,key="wall_source")
+        if selected_source!="Todos los callers":
+            selected_username=CHANNELS[selected_source]
+            wall=wall[wall.username==selected_username]
+        st.caption(f"{len(wall)} publicaciones con contrato · ordenadas de más recientes a más antiguas")
+
+        for _,post in wall.head(100).iterrows():
+            label=post.label if pd.notna(post.label) else post.username
+            symbol=post.symbol if pd.notna(post.symbol) else "Token sin ticker"
+            posted=post.posted_sort
+            when=posted.strftime("%d/%m/%Y · %H:%M UTC") if pd.notna(posted) else (str(post.seen_at) if pd.notna(post.seen_at) else "Fecha no disponible")
+            with st.container(border=True):
+                head_left,head_right=st.columns([4,1])
+                head_left.markdown(f"**{label}**  ·  **{symbol}**")
+                head_left.caption(when)
+                if pd.notna(post.technical_stage):
+                    head_right.metric("Fase técnica",str(post.technical_stage))
+                elif pd.notna(post.technical_score):
+                    head_right.metric("Score",f"{float(post.technical_score):.1f}/100")
+                message=str(post.message) if pd.notna(post.message) else ""
+                if message:
+                    st.write(message[:900]+("…" if len(message)>900 else ""))
+                metrics=st.columns(4)
+                for col,title,value in [
+                    (metrics[0],"MC reportada",post.reported_mcap),
+                    (metrics[1],"Liquidez reportada",post.reported_liquidity),
+                    (metrics[2],"Precio capturado",post.current_price),
+                    (metrics[3],"Máximo observado",post.max_multiple),
+                ]:
+                    if pd.notna(value):
+                        rendered=f"${float(value):,.0f}" if title!="Máximo observado" else f"{float(value):.2f}x"
+                        col.metric(title,rendered)
+                    else:
+                        col.caption(f"{title}: —")
+                st.code(str(post.mint),language=None)
+                links=st.columns(2)
+                if pd.notna(post.message_url) and str(post.message_url).startswith("http"):
+                    links[0].markdown(f"[Ver publicación original]({post.message_url})")
+                market_url=f"https://dex.coinmarketcap.com/es/token/solana/{post.mint}/"
+                links[1].markdown(f"[Abrir token en CoinMarketCap DEX]({market_url})")
+
+    with st.expander("Estadísticas históricas de callers"):
+        if stats.empty:
+            st.info("Se necesitan más llamadas con datos de mercado para calcular estadísticas.")
+        else:
+            visible_stats=stats[stats.username.isin(active_usernames)].copy()
+            if visible_stats.empty:
+                st.info("Todavía no hay estadísticas para los tres callers activos.")
+            else:
+                visible_stats["sample_size"]=visible_stats.measured.map(lambda n: "Muestra pequeña" if n<20 else ("Muestra media" if n<50 else "Muestra mayor"))
+                st.dataframe(visible_stats,use_container_width=True,hide_index=True)
+        st.caption("Las métricas de rendimiento son observaciones del scanner, no backtests. El precio de entrada es el primer precio capturado tras detectar la llamada, no necesariamente el precio exacto de publicación.")
 
 with t4:
     st.write("Las fases son filtros experimentales, no recomendaciones de compra. La puntuación combina aportaciones continuas de indicadores; no es una probabilidad de éxito.")
