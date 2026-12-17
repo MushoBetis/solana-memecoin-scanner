@@ -1,0 +1,180 @@
+import time
+import numpy as np
+import pandas as pd
+
+STAGE_WATCH = "EN OBSERVACIÓN"
+STAGE_1 = "ETAPA 1 · AGOTAMIENTO BAJISTA"
+STAGE_2 = "ETAPA 2 · PRESIÓN COMPRADORA"
+STAGE_3 = "ALERTA · CRUCE MACD ALCISTA"
+
+def _resample(df, minutes):
+    if df is None or df.empty:
+        return pd.DataFrame(columns=["ts", "open", "high", "low", "close", "volume"])
+    x = df.copy().sort_values("ts")
+    x["dt"] = pd.to_datetime(x["ts"], unit="s", utc=True)
+    x = x.set_index("dt")
+    out = x.resample(f"{minutes}min", origin="epoch", label="left", closed="left").agg(
+        {"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"}
+    ).dropna(subset=["open", "high", "low", "close"])
+    out["ts"] = (out.index.astype("int64") // 10**9).astype("int64")
+    return out.reset_index(drop=True)[["ts", "open", "high", "low", "close", "volume"]]
+
+def _closed(df, minutes):
+    if df is None or df.empty:
+        return pd.DataFrame()
+    # Candle timestamps mark candle opening. Never score a candle before its close.
+    cutoff = int(time.time()) - 2
+    return df[df.ts.astype("int64") + minutes * 60 <= cutoff].copy().sort_values("ts").reset_index(drop=True)
+
+def _enrich(df):
+    x = df.copy().sort_values("ts").reset_index(drop=True)
+    x["ema9"] = x.close.ewm(span=9, adjust=False).mean()
+    x["ema21"] = x.close.ewm(span=21, adjust=False).mean()
+    e12 = x.close.ewm(span=12, adjust=False).mean()
+    e26 = x.close.ewm(span=26, adjust=False).mean()
+    x["macd"] = e12 - e26
+    x["signal"] = x.macd.ewm(span=9, adjust=False).mean()
+    x["hist"] = x.macd - x.signal
+    delta = x.close.diff()
+    gain = delta.clip(lower=0).ewm(alpha=1/14, adjust=False).mean()
+    loss = (-delta.clip(upper=0)).ewm(alpha=1/14, adjust=False).mean()
+    rs = gain / loss.replace(0, np.nan)
+    x["rsi"] = (100 - 100 / (1 + rs)).where(loss != 0, np.where(gain > 0, 100, 50))
+    rlo = x.rsi.rolling(14, min_periods=14).min()
+    rhi = x.rsi.rolling(14, min_periods=14).max()
+    raw = 100 * (x.rsi - rlo) / (rhi - rlo).replace(0, np.nan)
+    x["stoch_k"] = raw.rolling(3, min_periods=3).mean()
+    x["stoch_d"] = x.stoch_k.rolling(3, min_periods=3).mean()
+    mfm = ((x.close - x.low) - (x.high - x.close)) / (x.high - x.low).replace(0, np.nan)
+    vol_sum = x.volume.rolling(20, min_periods=20).sum()
+    x["cmf"] = (mfm * x.volume).rolling(20, min_periods=20).sum() / vol_sum.replace(0, np.nan)
+    return x
+
+def _bearish_context(df):
+    if len(df) < 35:
+        return False
+    x = _enrich(df)
+    bearish = (x.macd < x.signal) & (x.hist < 0)
+    cross_down = (x.macd.shift(1) >= x.signal.shift(1)) & (x.macd < x.signal)
+    recent_cross = bool(cross_down.tail(36).any())
+    return bool(bearish.iloc[-1] and recent_cross)
+
+def _macd_exhaustion(df):
+    if len(df) < 35:
+        return 0.0, 0, 0.0
+    x = _enrich(df)
+    h = x.hist.dropna().to_numpy()
+    if len(h) < 4 or h[-1] >= 0:
+        return 0.0, 0, 0.0
+    shrinking = 0
+    for i in range(1, min(3, len(h) - 1) + 1):
+        if h[-i] < 0 and abs(h[-i]) < abs(h[-i-1]):
+            shrinking += 1
+        else:
+            break
+    if shrinking < 2:
+        return 0.0, shrinking, 0.0
+    recent_scale = max(float(np.max(np.abs(h[-20:]))), 1e-12)
+    proximity = float(np.clip(1 - abs(float(h[-1])) / recent_scale, 0, 1))
+    base = 55.0 if shrinking == 2 else 80.0
+    return min(100.0, base + 20.0 * proximity), shrinking, proximity
+
+def _ema_exhaustion(df):
+    if len(df) < 24:
+        return 0.0, False
+    x = _enrich(df)
+    gap = (x.ema9 - x.ema21).abs() / x.close.replace(0, np.nan)
+    converging = bool(gap.iloc[-1] < gap.iloc[-2] < gap.iloc[-3])
+    turning_up = bool(x.ema9.iloc[-1] > x.ema9.iloc[-2])
+    if not converging:
+        return 0.0, turning_up
+    return (75.0 if turning_up else 45.0), turning_up
+
+def _stage1(filter_df, detector_df):
+    if not _bearish_context(filter_df):
+        return 0.0, "MACD filtro sin tendencia bajista confirmada"
+    macd_score, bars, proximity = _macd_exhaustion(detector_df)
+    ema_score, turning = _ema_exhaustion(detector_df)
+    total = 0.70 * macd_score + 0.30 * ema_score
+    if bars >= 2:
+        detail = f"MACD {bars} barras rojas decrecientes; proximidad a cero {proximity:.0%}; EMA convergencia {'y giro alcista' if turning else 'sin giro alcista'}; score {total:.1f}/100"
+    else:
+        detail = "MACD aún no muestra dos barras rojas decrecientes"
+    return round(total, 2), detail
+
+def _stoch_level(x):
+    if len(x) < 40 or pd.isna(x.stoch_k.iloc[-1]) or pd.isna(x.stoch_d.iloc[-1]):
+        return 0, False, "Stoch RSI sin histórico"
+    k, d = float(x.stoch_k.iloc[-1]), float(x.stoch_d.iloc[-1])
+    pk, pdv = float(x.stoch_k.iloc[-2]), float(x.stoch_d.iloc[-2])
+    rising = k > pk
+    bullish_cross = k > d and pk <= pdv and k <= 30
+    if bullish_cross:
+        return 3, rising, f"cruce K>D en zona baja ({k:.1f})"
+    if k < 20 and rising:
+        return 1, True, f"sobreventa <20 y recuperando ({k:.1f})"
+    if k >= 20 and rising:
+        return 2, True, f"salida de sobreventa y ascenso ({k:.1f})"
+    return 0, rising, f"sin recuperación alcista ({k:.1f})"
+
+def _cmf_level(x):
+    if len(x) < 22 or pd.isna(x.cmf.iloc[-1]):
+        return 0, False, "CMF sin histórico"
+    v, prev = float(x.cmf.iloc[-1]), float(x.cmf.iloc[-2])
+    rising = v > prev
+    if v > 0 and rising:
+        return 3, True, f"CMF positivo y aumentando ({v:+.3f})"
+    if -0.05 <= v <= 0 and rising:
+        return 2, True, f"CMF recuperando hacia cero ({v:+.3f})"
+    if v < -0.05 and rising:
+        return 1, True, f"CMF negativo pero recuperando ({v:+.3f})"
+    return 0, rising, f"CMF sin recuperación compradora ({v:+.3f})"
+
+def _stage2(detector_df):
+    x = _enrich(detector_df)
+    sl, srise, stxt = _stoch_level(x)
+    cl, crise, ctxt = _cmf_level(x)
+    aligned = sl > 0 and cl > 0 and srise and crise
+    score = round(((sl + cl) / 6) * 100, 2) if aligned else 0.0
+    return aligned, score, sl, cl, f"Stoch RSI nivel {sl}: {stxt}; CMF nivel {cl}: {ctxt}; {'dirección conjunta' if aligned else 'sin confluencia direccional'}"
+
+def evaluate(candles_5m, previous_stage=None):
+    if candles_5m is None or candles_5m.empty:
+        return 0.0, STAGE_WATCH, "Sin velas de 5 minutos", "—"
+    c5 = _closed(candles_5m, 5)
+    c30 = _closed(_resample(candles_5m, 30), 30)
+    c60 = _closed(_resample(candles_5m, 60), 60)
+    # Main route: 1h filter -> 30m detector. Fallback: 30m filter -> 5m detector.
+    if len(c60) >= 35 and len(c30) >= 40:
+        filter_df, detector_df, detector_tf = c60, c30, "30m (filtro 1h)"
+    elif len(c30) >= 35 and len(c5) >= 40:
+        filter_df, detector_df, detector_tf = c30, c5, "5m (filtro 30m)"
+    else:
+        return 0.0, STAGE_WATCH, f"Histórico insuficiente: 5m={len(c5)}, 30m={len(c30)}, 1h={len(c60)}", "—"
+
+    stage1_score, stage1_detail = _stage1(filter_df, detector_df)
+    stage1_valid = stage1_score >= 45.0
+    stage2_valid, stage2_score, stoch_level, cmf_level, stage2_detail = _stage2(detector_df)
+    xdet = _enrich(detector_df)
+    macd_cross_up = bool(len(xdet) >= 2 and xdet.macd.iloc[-2] <= xdet.signal.iloc[-2] and xdet.macd.iloc[-1] > xdet.signal.iloc[-1])
+    macd_bullish = bool(len(xdet) >= 2 and xdet.macd.iloc[-1] > xdet.signal.iloc[-1])
+    prev = previous_stage or STAGE_WATCH
+
+    # Sequential state machine: Stage 3 can only trigger from a previously reached Stage 2.
+    if prev == STAGE_3 and macd_bullish and stage2_valid:
+        stage, points = STAGE_3, 100.0
+        reason = f"MACD cruce alcista confirmado en vela cerrada · {detector_tf}; {stage2_detail}"
+    elif prev == STAGE_2 and stage2_valid and macd_cross_up:
+        stage, points = STAGE_3, 100.0
+        reason = f"MACD cruce alcista confirmado en vela cerrada · {detector_tf}; {stage2_detail}"
+    elif prev in (STAGE_1, STAGE_2, STAGE_3) and stage2_valid:
+        stage, points = STAGE_2, stage2_score
+        reason = f"{stage2_detail}; detector {detector_tf}"
+    elif stage1_valid:
+        stage, points = STAGE_1, stage1_score
+        reason = f"{stage1_detail}; detector {detector_tf}"
+    else:
+        stage, points = STAGE_WATCH, max(stage1_score, stage2_score)
+        reason = f"{stage1_detail}; {stage2_detail}; detector {detector_tf}"
+
+    return round(float(points), 2), stage, reason, detector_tf
