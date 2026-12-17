@@ -55,9 +55,11 @@ def _bearish_context(df):
         return False
     x = _enrich(df)
     bearish = (x.macd < x.signal) & (x.hist < 0)
-    cross_down = (x.macd.shift(1) >= x.signal.shift(1)) & (x.macd < x.signal)
-    recent_cross = bool(cross_down.tail(12).any())
-    return bool(bearish.iloc[-1] and recent_cross)
+    macd_cross_down = (x.macd.shift(1) >= x.signal.shift(1)) & (x.macd < x.signal)
+    ema_cross_down = (x.ema9.shift(1) >= x.ema21.shift(1)) & (x.ema9 < x.ema21)
+    macd_context = bool(bearish.iloc[-1] and macd_cross_down.tail(12).any())
+    ema_context = bool((x.ema9.iloc[-1] < x.ema21.iloc[-1]) and ema_cross_down.tail(12).any())
+    return macd_context or ema_context
 
 def _macd_exhaustion(df):
     if len(df) < 35:
