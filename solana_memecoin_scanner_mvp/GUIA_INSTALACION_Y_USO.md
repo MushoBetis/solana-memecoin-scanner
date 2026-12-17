@@ -61,14 +61,32 @@ Los indicadores necesitan histórico. En pools recién creados, GeckoTerminal pu
 
 ### Señales técnicas
 
-El score combina reglas heurísticas de compresión, rango, estructura de mínimos, proximidad a resistencia, volumen relativo, presión compradora proxy, CMF, MACD, EMAs, RSI y liquidez.
+La pestaña utiliza una máquina de estados estrictamente secuencial. Un token no puede saltarse etapas y retrocede a la etapa que todavía cumpla si pierde las condiciones de la actual.
 
-- **PREPARACIÓN:** hay una combinación preliminar de condiciones.
-- **ACTIVACIÓN:** la puntuación es alta y el precio está cerca de la resistencia calculada.
-- **CONFIRMACIÓN:** el precio supera la resistencia definida por la lógica actual y alcanza el umbral de puntuación.
-- **SIN SETUP / SIN HISTÓRICO:** no hay suficiente confluencia o faltan datos.
+1. **Etapa 1 · Agotamiento bajista**
+   - Ruta principal: MACD de 1h como filtro de tendencia bajista y MACD/EMA de 30m para detectar agotamiento.
+   - Ruta alternativa si falta histórico suficiente: filtro de 30m y detector de 5m.
+   - MACD tiene un peso del 70% y prioridad sobre EMA (30%).
+   - El MACD puntúa dos o tres barras rojas consecutivas decrecientes; tres reciben más puntuación. También puntúa la proximidad del histograma a cero.
+   - EMA 9/21 puntúa la convergencia y el giro ascendente de EMA 9.
+   - La implementación inicial usa 45/100 como umbral provisional de esta etapa; no está calibrado mediante backtesting.
 
-El score es una hipótesis programada, no un modelo validado. No debe interpretarse como probabilidad de éxito. Antes de usarlo para decisiones reales debe calibrarse con backtests y costes de ejecución.
+2. **Etapa 2 · Transición a presión compradora**
+   - Stochastic RSI: nivel 1 sobreventa y recuperación bajo 20; nivel 2 salida de sobreventa y ascenso; nivel 3 cruce alcista %K sobre %D cerca de la zona baja.
+   - CMF: nivel 1 deja de caer y se recupera todavía en negativo; nivel 2 se acerca a cero; nivel 3 cruza por encima de cero y sigue aumentando.
+   - Ambos indicadores deben avanzar en la misma dirección. Pueden estar en niveles distintos; la puntuación conjunta refleja el progreso de ambos.
+   - El detector usa la temporalidad de 30m en la ruta principal y 5m en la alternativa.
+
+3. **Etapa 3 · Alerta MACD**
+   - Requiere que el token haya alcanzado previamente la etapa 2.
+   - Se activa cuando MACD cruza por encima de Signal en una vela cerrada de la temporalidad detectora.
+   - No se exige que MACD cruce también por encima de cero.
+   - Se envía una alerta a Telegram si el bot y el chat ID están configurados. La pestaña registra la fase aunque no haya bot conectado.
+   - La alerta se vuelve a permitir si el token retrocede y más adelante completa de nuevo la secuencia.
+
+**Datos:** el motor solicita velas OHLCV de 5 minutos (hasta 500) y agrega velas de 30m y 1h. CoinMarketCap es la fuente prioritaria; GeckoTerminal se usa como respaldo. El histórico insuficiente se muestra como “EN OBSERVACIÓN” con el detalle de las velas disponibles. Se descartan velas todavía abiertas para evitar señales intrabar.
+
+**Importante:** es una primera implementación técnica, no una estrategia validada. Los umbrales, el comportamiento en tokens muy nuevos, la latencia de las fuentes y el rendimiento deben comprobarse con backtesting y observación en paper trading. La puntuación no es una probabilidad ni una recomendación de compra.
 
 ### Telegram callers
 
