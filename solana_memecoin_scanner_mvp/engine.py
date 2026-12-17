@@ -82,7 +82,9 @@ def cycle():
         old=db.state(t.mint)
         previous_stage=old["stage"] if old else None
         pts,stage,reason,detector_tf=evaluate(candles,previous_stage)
-        if stage!=STAGE_WATCH:
+        if stage!=previous_stage and "se conserva la etapa anterior" not in reason:
+            db.save_signal(t.mint,now(),stage,pts,reason)
+        elif stage!=STAGE_WATCH and "se conserva la etapa anterior" not in reason:
             db.save_signal(t.mint,now(),stage,pts,reason)
         db.set_state(t.mint,stage)
         if stage==STAGE_3 and previous_stage!=STAGE_3:
