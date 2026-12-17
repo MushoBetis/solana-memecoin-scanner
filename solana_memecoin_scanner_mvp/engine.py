@@ -3,7 +3,7 @@ import pandas as pd
 import time
 from scanner.sources import cmc_discovery,cmc_pairs_for_token,cmc_ohlcv,dex_discovery,dex_pairs,new_pools,ohlcv,now
 from scanner.config import MAX_TRACKED_POOLS,MIN_LIQUIDITY_USD
-from scanner.indicators import score
+from scanner.technical_signals import evaluate, STAGE_3, STAGE_WATCH
 from scanner.telegram import send
 
 def num(x):
@@ -76,16 +76,17 @@ def cycle():
         # Prefer CMC OHLCV. GeckoTerminal is the candle fallback.
         rows=cmc_ohlcv(t.pool)
         if not rows:rows=ohlcv(t.pool)
-        if rows:db.put_candles(t.pool,rows)
-        candles=db.candles(t.pool)
+        if rows:db.put_candles_5m(t.pool,rows)
+        candles=db.candles_5m(t.pool)
         if candles.empty:continue
-        pts,stage,reason=score(candles,float(t.liquidity or 0),int(t.buys5m or 0),int(t.sells5m or 0))
-        if stage in ("PREPARACIÓN","ACTIVACIÓN","CONFIRMACIÓN"):
+        old=db.state(t.mint)
+        previous_stage=old["stage"] if old else None
+        pts,stage,reason,detector_tf=evaluate(candles,previous_stage)
+        if stage!=STAGE_WATCH:
             db.save_signal(t.mint,now(),stage,pts,reason)
-            old=db.state(t.mint)
-            if not old or old["stage"]!=stage:
-                send(f"{stage} | {t.symbol or t.name or t.mint}\nScore: {pts}/100\n{reason}\nRiesgo on-chain: NO VERIFICADO\n{t.url or ''}")
-                db.set_state(t.mint,stage)
+        db.set_state(t.mint,stage)
+        if stage==STAGE_3 and previous_stage!=STAGE_3:
+            send(f"ALERTA TÉCNICA · {t.symbol or t.name or t.mint}\nCruce alcista MACD confirmado en vela cerrada ({detector_tf})\nPuntuación: {pts}/100\n{reason}\nRiesgo on-chain: NO VERIFICADO\n{t.url or ''}")
 
 def public_telegram_cycle():
     """Poll public Telegram previews and link contract-bearing posts to market data."""
@@ -138,15 +139,17 @@ def public_telegram_cycle():
         if t is None:continue
         pts=None;stage=None
         if isinstance(t.pool,str) and t.pool:
-            candles=db.candles(t.pool)
+            candles=db.candles_5m(t.pool)
             if candles.empty:
                 rows=cmc_ohlcv(t.pool)
                 if not rows:rows=ohlcv(t.pool)
-                if rows:db.put_candles(t.pool,rows)
-                candles=db.candles(t.pool)
+                if rows:db.put_candles_5m(t.pool,rows)
+                candles=db.candles_5m(t.pool)
             if not candles.empty:
-                pts,stage,reason=score(candles,float(t.liquidity or 0),int(t.buys5m or 0),int(t.sells5m or 0))
-                if stage in ("PREPARACIÓN","ACTIVACIÓN","CONFIRMACIÓN"):
+                old=db.state(mint)
+                previous_stage=old["stage"] if old else None
+                pts,stage,reason,detector_tf=evaluate(candles,previous_stage)
+                if stage!=STAGE_WATCH:
                     db.save_signal(mint,checked,stage,pts,reason)
         matching=calls[calls.mint==mint]
         for _,post in matching.iterrows():
