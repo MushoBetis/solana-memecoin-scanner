@@ -4,7 +4,7 @@ Dashboard local para investigar tokens/pools de Solana, estudiar indicadores y c
 
 ## Fuentes
 
-- **CoinMarketCap DEX (prioritario):** descubrimiento de pares Solana activos, datos de mercado y velas OHLCV de 1 minuto mediante la API pública keyless.
+- **CoinMarketCap DEX (prioritario):** descubrimiento de pares Solana activos, datos de mercado y velas OHLCV de 5 minutos mediante la API pública keyless.
 - **DexScreener (alternativa):** perfiles/boosts y datos de pares cuando CoinMarketCap no encuentra un contrato.
 - **GeckoTerminal (respaldo):** nuevos pools y velas OHLCV cuando no hay datos suficientes en CoinMarketCap.
 - **Telegram público:** páginas oficiales `https://t.me/s/<canal>` de AlphaX100Callers, the_defi_investor, MemesDontLies y kolsignal. No requiere iniciar sesión, cuenta, cookies, bot, API ID ni API hash.
@@ -28,7 +28,7 @@ Consulta también `GUIA_INSTALACION_Y_USO.md`, incluido en el ZIP, para una guí
 
 - **Ranking mercado:** tokens encontrados y sus datos de liquidez, volumen, compras/ventas y fuente. El universo no es exhaustivo.
 - **Tokens e indicadores:** selecciona un contrato para consultar el gráfico OHLCV y RSI, ATR, BBWP, RVOL, CMF, MFI y EMAs. Se priorizan las velas de CoinMarketCap; GeckoTerminal se utiliza como alternativa cuando CMC no devuelve histórico.
-- **Señales técnicas:** motor secuencial de tres etapas: agotamiento bajista (MACD 70% + EMA 30%), transición compradora (CMF y Stochastic RSI en la misma dirección) y alerta por cruce alcista del MACD confirmado al cierre de vela. Usa 1h→30m y, si falta histórico, 30m→5m. Los tokens retroceden cuando dejan de cumplir su etapa.
+- **Señales técnicas:** motor secuencial de tres etapas: agotamiento bajista (MACD 70% + EMA 30%), transición compradora (CMF y Stochastic RSI en la misma dirección) y alerta por cruce alcista del MACD confirmado al cierre de vela. Usa 1h→30m y, si falta histórico, 30m→5m. Los tokens retroceden cuando dejan de cumplir su etapa. El avance de etapa 1 admite MACD o una convergencia EMA fuerte; etapa 2 exige confluencia direccional de ambos osciladores.
 - **Telegram callers:** estado de lectura por canal, llamadas con contrato, métricas observadas y enlaces al mensaje original. Los mensajes sin dirección de contrato no se asocian automáticamente por ticker.
 - **Guía de uso:** explicación paso a paso disponible dentro de la propia aplicación.
 - **Limitaciones:** lista de funciones que aún no están implementadas o verificadas.
