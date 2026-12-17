@@ -56,7 +56,7 @@ def _bearish_context(df):
     x = _enrich(df)
     bearish = (x.macd < x.signal) & (x.hist < 0)
     cross_down = (x.macd.shift(1) >= x.signal.shift(1)) & (x.macd < x.signal)
-    recent_cross = bool(cross_down.tail(36).any())
+    recent_cross = bool(cross_down.any())
     return bool(bearish.iloc[-1] and recent_cross)
 
 def _macd_exhaustion(df):
@@ -113,8 +113,9 @@ def _stoch_level(x):
         return 3, rising, f"cruce K>D en zona baja ({k:.1f})"
     if k < 20 and rising:
         return 1, True, f"sobreventa <20 y recuperando ({k:.1f})"
-    if k >= 20 and rising:
-        return 2, True, f"salida de sobreventa y ascenso ({k:.1f})"
+    recently_oversold = bool(x.stoch_k.tail(4).min() < 20)
+    if k >= 20 and rising and recently_oversold:
+        return 2, True, f"salida reciente de sobreventa y ascenso ({k:.1f})"
     return 0, rising, f"sin recuperación alcista ({k:.1f})"
 
 def _cmf_level(x):
@@ -140,7 +141,7 @@ def _stage2(detector_df):
 
 def evaluate(candles_5m, previous_stage=None):
     if candles_5m is None or candles_5m.empty:
-        return 0.0, STAGE_WATCH, "Sin velas de 5 minutos", "—"
+        return 0.0, previous_stage or STAGE_WATCH, "Sin velas de 5 minutos; se conserva la etapa anterior", "—"
     c5 = _closed(candles_5m, 5)
     c30 = _closed(_resample(candles_5m, 30), 30)
     c60 = _closed(_resample(candles_5m, 60), 60)
@@ -150,7 +151,7 @@ def evaluate(candles_5m, previous_stage=None):
     elif len(c30) >= 35 and len(c5) >= 40:
         filter_df, detector_df, detector_tf = c30, c5, "5m (filtro 30m)"
     else:
-        return 0.0, STAGE_WATCH, f"Histórico insuficiente: 5m={len(c5)}, 30m={len(c30)}, 1h={len(c60)}", "—"
+        return 0.0, previous_stage or STAGE_WATCH, f"Histórico insuficiente: 5m={len(c5)}, 30m={len(c30)}, 1h={len(c60)}; se conserva la etapa anterior", "—"
 
     stage1_score, stage1_detail = _stage1(filter_df, detector_df)
     stage1_valid = stage1_score >= 45.0
