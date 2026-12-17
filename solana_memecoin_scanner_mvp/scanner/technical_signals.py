@@ -56,7 +56,7 @@ def _bearish_context(df):
     x = _enrich(df)
     bearish = (x.macd < x.signal) & (x.hist < 0)
     cross_down = (x.macd.shift(1) >= x.signal.shift(1)) & (x.macd < x.signal)
-    recent_cross = bool(cross_down.any())
+    recent_cross = bool(cross_down.tail(12).any())
     return bool(bearish.iloc[-1] and recent_cross)
 
 def _macd_exhaustion(df):
@@ -92,15 +92,17 @@ def _ema_exhaustion(df):
 
 def _stage1(filter_df, detector_df):
     if not _bearish_context(filter_df):
-        return 0.0, "MACD filtro sin tendencia bajista confirmada"
+        return 0.0, "MACD filtro sin tendencia bajista confirmada", False
     macd_score, bars, proximity = _macd_exhaustion(detector_df)
     ema_score, turning = _ema_exhaustion(detector_df)
     total = 0.70 * macd_score + 0.30 * ema_score
+    # MACD exhaustion can qualify on its own; a strong EMA convergence is an alternative.
+    eligible = macd_score > 0 or ema_score >= 75.0
     if bars >= 2:
-        detail = f"MACD {bars} barras rojas decrecientes; proximidad a cero {proximity:.0%}; EMA convergencia {'y giro alcista' if turning else 'sin giro alcista'}; score {total:.1f}/100"
+        detail = f"MACD {bars} barras rojas decrecientes; proximidad a cero {proximity:.0%}; EMA convergencia {'y giro alcista' if turning else 'sin giro alcista'}; score ponderado {total:.1f}/100"
     else:
-        detail = "MACD aún no muestra dos barras rojas decrecientes"
-    return round(total, 2), detail
+        detail = f"MACD sin dos barras rojas decrecientes; EMA {'convergencia y giro alcista' if ema_score >= 75 else 'sin confirmación fuerte'}; score ponderado {total:.1f}/100"
+    return round(total, 2), detail, eligible
 
 def _stoch_level(x):
     if len(x) < 40 or pd.isna(x.stoch_k.iloc[-1]) or pd.isna(x.stoch_d.iloc[-1]):
@@ -111,23 +113,25 @@ def _stoch_level(x):
     bullish_cross = k > d and pk <= pdv and k <= 30
     if bullish_cross:
         return 3, rising, f"cruce K>D en zona baja ({k:.1f})"
-    if k < 20 and rising:
+    recent_rise = k > float(x.stoch_k.iloc[-3]) if len(x) >= 3 else rising
+    if k < 20 and recent_rise:
         return 1, True, f"sobreventa <20 y recuperando ({k:.1f})"
     recently_oversold = bool(x.stoch_k.tail(4).min() < 20)
-    if k >= 20 and rising and recently_oversold:
+    if k >= 20 and recent_rise and recently_oversold:
         return 2, True, f"salida reciente de sobreventa y ascenso ({k:.1f})"
     return 0, rising, f"sin recuperación alcista ({k:.1f})"
 
 def _cmf_level(x):
     if len(x) < 22 or pd.isna(x.cmf.iloc[-1]):
         return 0, False, "CMF sin histórico"
-    v, prev = float(x.cmf.iloc[-1]), float(x.cmf.iloc[-2])
-    rising = v > prev
+    v, prev, prev2 = float(x.cmf.iloc[-1]), float(x.cmf.iloc[-2]), float(x.cmf.iloc[-3])
+    rising = v > prev2
+    approaching_zero = abs(v) < abs(prev) < abs(prev2)
     if v > 0 and rising:
         return 3, True, f"CMF positivo y aumentando ({v:+.3f})"
-    if -0.05 <= v <= 0 and rising:
-        return 2, True, f"CMF recuperando hacia cero ({v:+.3f})"
-    if v < -0.05 and rising:
+    if v <= 0 and approaching_zero:
+        return 2, True, f"CMF negativo acercándose a cero ({v:+.3f})"
+    if v < 0 and rising:
         return 1, True, f"CMF negativo pero recuperando ({v:+.3f})"
     return 0, rising, f"CMF sin recuperación compradora ({v:+.3f})"
 
@@ -153,8 +157,7 @@ def evaluate(candles_5m, previous_stage=None):
     else:
         return 0.0, previous_stage or STAGE_WATCH, f"Histórico insuficiente: 5m={len(c5)}, 30m={len(c30)}, 1h={len(c60)}; se conserva la etapa anterior", "—"
 
-    stage1_score, stage1_detail = _stage1(filter_df, detector_df)
-    stage1_valid = stage1_score >= 45.0
+    stage1_score, stage1_detail, stage1_valid = _stage1(filter_df, detector_df)
     stage2_valid, stage2_score, stoch_level, cmf_level, stage2_detail = _stage2(detector_df)
     xdet = _enrich(detector_df)
     macd_cross_up = bool(len(xdet) >= 2 and xdet.macd.iloc[-2] <= xdet.signal.iloc[-2] and xdet.macd.iloc[-1] > xdet.signal.iloc[-1])
