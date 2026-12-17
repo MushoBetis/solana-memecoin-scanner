@@ -28,7 +28,7 @@ Consulta también `GUIA_INSTALACION_Y_USO.md`, incluido en el ZIP, para una guí
 
 - **Ranking mercado:** tokens encontrados y sus datos de liquidez, volumen, compras/ventas y fuente. El universo no es exhaustivo.
 - **Tokens e indicadores:** selecciona un contrato para consultar el gráfico OHLCV y RSI, ATR, BBWP, RVOL, CMF, MFI y EMAs. Se priorizan las velas de CoinMarketCap; GeckoTerminal se utiliza como alternativa cuando CMC no devuelve histórico.
-- **Señales técnicas:** fases PREPARACIÓN, ACTIVACIÓN y CONFIRMACIÓN según reglas heurísticas. Sirven para filtrar candidatos, no son órdenes ni señales garantizadas.
+- **Señales técnicas:** motor secuencial de tres etapas: agotamiento bajista (MACD 70% + EMA 30%), transición compradora (CMF y Stochastic RSI en la misma dirección) y alerta por cruce alcista del MACD confirmado al cierre de vela. Usa 1h→30m y, si falta histórico, 30m→5m. Los tokens retroceden cuando dejan de cumplir su etapa.
 - **Telegram callers:** estado de lectura por canal, llamadas con contrato, métricas observadas y enlaces al mensaje original. Los mensajes sin dirección de contrato no se asocian automáticamente por ticker.
 - **Guía de uso:** explicación paso a paso disponible dentro de la propia aplicación.
 - **Limitaciones:** lista de funciones que aún no están implementadas o verificadas.
@@ -65,5 +65,5 @@ El scanner guarda canal, fecha, URL, contrato, ticker y métricas publicadas en 
 - La captura solo relaciona automáticamente publicaciones con contrato Solana identificable. La cobertura de CoinMarketCap DEX tampoco es exhaustiva y el scanner recurre a DexScreener cuando falta un contrato. Tickers ambiguos quedan fuera.
 - El máximo múltiplo depende del sondeo y puede perder picos breves.
 - No están implementados/validados: concentración completa de holders, historial del deployer, clusters de wallets, wash trading, buyer acceleration a nivel de trades, backtest DacityCoin/ApeonX y calibración estadística de scores.
-- CMF/MFI y BBWP son aproximaciones dependientes de la calidad y longitud del histórico OHLCV.
+- CMF/MFI y BBWP son aproximaciones dependientes de la calidad y longitud del histórico OHLCV. El motor secuencial de señales técnicas es una primera implementación heurística; sus umbrales deben validarse con histórico antes de considerarlo fiable.
 - No es asesoramiento financiero ni promete rentabilidad.
