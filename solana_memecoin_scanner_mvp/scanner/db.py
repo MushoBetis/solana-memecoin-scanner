@@ -10,7 +10,8 @@ def init():
     with conn() as c:
         c.executescript('''
         CREATE TABLE IF NOT EXISTS tokens(mint TEXT PRIMARY KEY,name TEXT,symbol TEXT,source TEXT,url TEXT,pool TEXT,dex TEXT,price REAL,liquidity REAL,volume24 REAL,buys5m INTEGER,sells5m INTEGER,updated TEXT);
-        CREATE TABLE IF NOT EXISTS candles(pool TEXT,ts INTEGER,open REAL,high REAL,low REAL,close REAL,volume REAL,PRIMARY KEY(pool,ts));\n        CREATE TABLE IF NOT EXISTS candles_5m(pool TEXT,ts INTEGER,open REAL,high REAL,low REAL,close REAL,volume REAL,PRIMARY KEY(pool,ts));
+        CREATE TABLE IF NOT EXISTS candles(pool TEXT,ts INTEGER,open REAL,high REAL,low REAL,close REAL,volume REAL,PRIMARY KEY(pool,ts));
+        CREATE TABLE IF NOT EXISTS candles_5m(pool TEXT,ts INTEGER,open REAL,high REAL,low REAL,close REAL,volume REAL,PRIMARY KEY(pool,ts));
         CREATE TABLE IF NOT EXISTS snapshots(mint TEXT,ts TEXT,price REAL,liquidity REAL,volume24 REAL,buys5m INTEGER,sells5m INTEGER);
         CREATE TABLE IF NOT EXISTS signals(id INTEGER PRIMARY KEY,mint TEXT,ts TEXT,stage TEXT,score REAL,reason TEXT);
         CREATE TABLE IF NOT EXISTS alert_state(mint TEXT PRIMARY KEY,stage TEXT);
