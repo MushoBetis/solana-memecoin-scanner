@@ -67,9 +67,9 @@ with t2:
         st.code(mint);st.write(f"Liquidez: ${row.liquidity:,.0f} | Volumen 24h: ${row.volume24:,.0f}")
         if row.url:st.markdown(f"[Abrir mercado ({row.source})]({row.url})")
         if row.pool:
-            z=db.candles(row.pool)
+            z=db.candles_5m(row.pool)
             if not z.empty:
-                f=enrich(z);st.plotly_chart(px.line(f,x=pd.to_datetime(f.ts,unit="s"),y="close",title="Precio OHLCV · velas 1m"),use_container_width=True)
+                f=enrich(z);st.plotly_chart(px.line(f,x=pd.to_datetime(f.ts,unit="s"),y="close",title="Precio OHLCV · velas 5m"),use_container_width=True)
                 last=f.iloc[-1];cols=st.columns(8)
                 for col,label,key in zip(cols,["RSI14","ATR14","BBWP","RVOL","CMF20","MFI14","EMA9","EMA21"],["rsi14","atr14","bbwp","rvol","cmf20","mfi14","ema9","ema21"]):
                     col.metric(label,"—" if pd.isna(last[key]) else f"{last[key]:.4g}")
@@ -166,7 +166,7 @@ with t3:
         st.caption("Las métricas de rendimiento son observaciones del scanner, no backtests. El precio de entrada es el primer precio capturado tras detectar la llamada, no necesariamente el precio exacto de publicación.")
 
 with t4:
-    st.write("Las fases son filtros experimentales, no recomendaciones de compra. La puntuación combina aportaciones continuas de indicadores; no es una probabilidad de éxito.")
+    st.write("Progresión secuencial obligatoria: Etapa 1 (agotamiento bajista, MACD 70% + EMA 30%) → Etapa 2 (CMF y Stochastic RSI deben recuperarse en la misma dirección) → alerta final por cruce alcista del MACD en vela cerrada. Los tokens retroceden cuando dejan de cumplir su etapa. La puntuación es una valoración técnica experimental, no una probabilidad ni una recomendación de compra.")
     if sig.empty:
         st.info("Aún no hay señales.")
     else:
