@@ -65,11 +65,11 @@ def cmc_pairs_for_token(mint):
         print("CoinMarketCap token lookup:",e)
         return []
 
-def cmc_ohlcv(pool):
+def cmc_ohlcv(pool, interval="5min", limit=500):
     """Return CMC 1-minute candles in the scanner's [ts,o,h,l,c,v] format."""
     try:
         rows=cmc_get("/v1/k-line/candles",{
-            "platform":"solana","address":pool,"interval":"1min","limit":120,"unit":"usd","pm":"p"
+            "platform":"solana","address":pool,"interval":interval,"limit":limit,"unit":"usd","pm":"p"
         })
         out=[]
         if isinstance(rows,dict):
@@ -117,7 +117,7 @@ def new_pools():
 def ohlcv(pool):
     try:
         x=gecko(f"/networks/solana/pools/{pool}/ohlcv/minute",{
-            "aggregate":1,"limit":120,"currency":"usd","token":"base"
+            "aggregate":5,"limit":500,"currency":"usd","token":"base"
         })
         return x.get("data",{}).get("attributes",{}).get("ohlcv_list",[])
     except Exception as e:
