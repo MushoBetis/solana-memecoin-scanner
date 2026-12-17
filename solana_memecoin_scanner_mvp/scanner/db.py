@@ -10,7 +10,7 @@ def init():
     with conn() as c:
         c.executescript('''
         CREATE TABLE IF NOT EXISTS tokens(mint TEXT PRIMARY KEY,name TEXT,symbol TEXT,source TEXT,url TEXT,pool TEXT,dex TEXT,price REAL,liquidity REAL,volume24 REAL,buys5m INTEGER,sells5m INTEGER,updated TEXT);
-        CREATE TABLE IF NOT EXISTS candles(pool TEXT,ts INTEGER,open REAL,high REAL,low REAL,close REAL,volume REAL,PRIMARY KEY(pool,ts));
+        CREATE TABLE IF NOT EXISTS candles(pool TEXT,ts INTEGER,open REAL,high REAL,low REAL,close REAL,volume REAL,PRIMARY KEY(pool,ts));\n        CREATE TABLE IF NOT EXISTS candles_5m(pool TEXT,ts INTEGER,open REAL,high REAL,low REAL,close REAL,volume REAL,PRIMARY KEY(pool,ts));
         CREATE TABLE IF NOT EXISTS snapshots(mint TEXT,ts TEXT,price REAL,liquidity REAL,volume24 REAL,buys5m INTEGER,sells5m INTEGER);
         CREATE TABLE IF NOT EXISTS signals(id INTEGER PRIMARY KEY,mint TEXT,ts TEXT,stage TEXT,score REAL,reason TEXT);
         CREATE TABLE IF NOT EXISTS alert_state(mint TEXT PRIMARY KEY,stage TEXT);
@@ -114,3 +114,15 @@ def caller_stats():
     else:
         first_calls["median_max_multiple"]=None
     return first_calls
+
+
+def put_candles_5m(pool, rows):
+    with conn() as c:
+        for r in rows:
+            c.execute("""INSERT INTO candles_5m VALUES(?,?,?,?,?,?,?)
+            ON CONFLICT(pool,ts) DO UPDATE SET open=excluded.open,high=excluded.high,low=excluded.low,close=excluded.close,volume=excluded.volume""",
+            (pool,int(r[0]),*map(float,r[1:6])))
+
+def candles_5m(pool):
+    with conn() as c:
+        return pd.read_sql_query("SELECT * FROM candles_5m WHERE pool=? ORDER BY ts",c,params=(pool,))
