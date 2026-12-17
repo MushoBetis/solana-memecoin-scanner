@@ -66,7 +66,7 @@ def cmc_pairs_for_token(mint):
         return []
 
 def cmc_ohlcv(pool, interval="5min", limit=500):
-    """Return CMC 1-minute candles in the scanner's [ts,o,h,l,c,v] format."""
+    """Return CMC OHLCV candles in the scanner's [ts,o,h,l,c,v] format."""
     try:
         rows=cmc_get("/v1/k-line/candles",{
             "platform":"solana","address":pool,"interval":interval,"limit":limit,"unit":"usd","pm":"p"
