@@ -66,14 +66,14 @@ La pestaña utiliza una máquina de estados estrictamente secuencial. Un token n
 1. **Etapa 1 · Agotamiento bajista**
    - Ruta principal: MACD de 1h como filtro de tendencia bajista y MACD/EMA de 30m para detectar agotamiento.
    - Ruta alternativa si falta histórico suficiente: filtro de 30m y detector de 5m.
-   - MACD tiene un peso del 70% y prioridad sobre EMA (30%).
+   - MACD tiene un peso del 70% y prioridad sobre EMA (30%). El contexto bajista puede identificarse por cruce bajista reciente de MACD o, como alternativa, por cruce bajista de EMA 9/21.
    - El MACD puntúa dos o tres barras rojas consecutivas decrecientes; tres reciben más puntuación. También puntúa la proximidad del histograma a cero.
-   - EMA 9/21 puntúa la convergencia y el giro ascendente de EMA 9.
-   - La implementación inicial usa 45/100 como umbral provisional de esta etapa; no está calibrado mediante backtesting.
+   - EMA 9/21 puntúa la convergencia y el giro ascendente de EMA 9. Una convergencia fuerte con giro alcista puede actuar como alternativa si MACD todavía no ofrece el agotamiento.
+   - Los pesos 70/30 forman la puntuación; el avance no depende de un umbral fijo de 45 puntos. Los umbrales de señal siguen siendo provisionales y deben calibrarse con backtesting.
 
 2. **Etapa 2 · Transición a presión compradora**
    - Stochastic RSI: nivel 1 sobreventa y recuperación bajo 20; nivel 2 salida de sobreventa y ascenso; nivel 3 cruce alcista %K sobre %D cerca de la zona baja.
-   - CMF: nivel 1 deja de caer y se recupera todavía en negativo; nivel 2 se acerca a cero; nivel 3 cruza por encima de cero y sigue aumentando.
+   - CMF: nivel 1 deja de caer y se recupera todavía en negativo; nivel 2 continúa negativo pero reduce su distancia a cero; nivel 3 cruza por encima de cero y sigue aumentando.
    - Ambos indicadores deben avanzar en la misma dirección. Pueden estar en niveles distintos; la puntuación conjunta refleja el progreso de ambos.
    - El detector usa la temporalidad de 30m en la ruta principal y 5m en la alternativa.
 
