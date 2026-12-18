@@ -57,7 +57,7 @@ def stage1_analysis(candles_1m, candles_5m=None, candles_15m=None):
         score+=20; reasons.append("2 barras rojas MACD consecutivas reduciéndose")
     if abs(float(a.macd))<abs(float(p.macd)) and a.macd<0:
         score+=10; reasons.append("MACD acercándose a cero")
-    spread=(x["ema9"]-x["ema21"]).abs()/x["close"].replace(0,pd.NA)
+    spread=(x["ema9"]-x["ema21"]).abs()/x["close"].replace(0,float("nan"))
     if len(spread)>=3 and spread.iloc[-1]<spread.iloc[-2]<spread.iloc[-3]:
         score+=20; reasons.append("amplitud EMA9–EMA21 contrayéndose")
     elif len(spread)>=2 and spread.iloc[-1]<spread.iloc[-2]:
