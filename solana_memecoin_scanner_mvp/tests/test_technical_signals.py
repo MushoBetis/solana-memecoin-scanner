@@ -65,6 +65,7 @@ class TimeframeRouteTests(unittest.TestCase):
         c1 = candles(5, 60, end_ts=(int(time.time()) // 300) * 300)
         out = ts._resample(c1, 5)
         self.assertEqual(len(out), 1)
+        self.assertGreater(int(out.iloc[0].ts), 1_000_000_000)
         self.assertAlmostEqual(out.iloc[0].open, c1.iloc[0].open)
         self.assertAlmostEqual(out.iloc[0].close, c1.iloc[-1].close)
         self.assertAlmostEqual(out.iloc[0].volume, c1.volume.sum())
