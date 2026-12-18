@@ -215,7 +215,7 @@ with t4:
             info = {"history":"Sin pool","timeframe":"—","bearish":"—","macd_exhaustion":"—","ema_convergence":"—","stoch":"—","cmf":"—","stage2":"—","reason":"No se ha identificado un pool válido"}
         else:
             token_candles = db.candles_5m(token.pool)
-            info = diagnose(token_candles)
+            info = diagnose(token_candles, db.candles_1m(token.pool))
         diagnostic_rows.append({
             "Token": token_name,
             "Contrato": token.mint,
