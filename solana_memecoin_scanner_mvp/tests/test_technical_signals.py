@@ -40,7 +40,7 @@ class TimeframeRouteTests(unittest.TestCase):
 
     def test_fallback_route_uses_5m_filter_and_1m_detector(self):
         c5 = candles(20, 300)
-        c1 = candles(360, 60)
+        c1 = candles(360, 60, end_ts=(int(time.time()) // 300) * 300)
         filter_df, detector_df, label, history = ts._select_route(c5, c1)
         self.assertIsNotNone(filter_df)
         self.assertEqual(label, "1m (filtro 5m)")
