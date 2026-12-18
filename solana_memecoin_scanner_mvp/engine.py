@@ -86,6 +86,7 @@ def cycle():
         if stage != previous_stage and "se conserva la etapa anterior" not in reason:
             db.save_signal(t.mint,now(),stage,pts,reason)
         db.set_state(t.mint,stage)
+        db.update_signal_cycle(t.mint,now(),stage,pts,reason,t.price)
         if stage==STAGE_3 and previous_stage!=STAGE_3:
             send(f"ALERTA TÉCNICA · {t.symbol or t.name or t.mint}\nCruce alcista MACD confirmado en vela cerrada ({detector_tf})\nPuntuación: {pts}/100\n{reason}\nRiesgo on-chain: NO VERIFICADO\n{t.url or ''}")
 
