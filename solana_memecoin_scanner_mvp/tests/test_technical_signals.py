@@ -29,17 +29,17 @@ def candles(count, interval_seconds, end_ts=None):
 
 class TimeframeRouteTests(unittest.TestCase):
     def test_primary_route_uses_15m_filter_and_5m_detector(self):
-        c5 = candles(210, 300)
+        c5 = candles(300, 300)
         c1 = candles(0, 60)
         filter_df, detector_df, label, history = ts._select_route(c5, c1)
-        self.assertIsNotNone(filter_df)
+        self.assertIsNotNone(filter_df, msg=f"route history: {history}")
         self.assertEqual(label, "5m (filtro 15m)")
         self.assertEqual(history["route"], "15m+5m")
         self.assertGreaterEqual(len(filter_df), 35)
         self.assertGreaterEqual(len(detector_df), 40)
 
     def test_primary_route_readiness_avoids_unnecessary_one_minute_fetch(self):
-        self.assertTrue(ts.primary_route_ready(candles(210, 300)))
+        self.assertTrue(ts.primary_route_ready(candles(300, 300)))
         self.assertFalse(ts.primary_route_ready(candles(20, 300)))
 
     def test_fallback_route_uses_5m_filter_and_1m_detector(self):
