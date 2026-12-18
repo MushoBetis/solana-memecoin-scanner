@@ -25,6 +25,11 @@ def _resample(df, minutes):
         {"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"}
     ).dropna(subset=["open", "high", "low", "close"])
     out["ts"] = (out.index.astype("int64") // 10**9).astype("int64")
+    # Drop a partial first aggregate when the fetched history starts mid-window.
+    first_ts = int(x.index[0].timestamp())
+    first_bucket = (first_ts // (minutes * 60)) * (minutes * 60)
+    if first_ts > first_bucket:
+        out = out[out.ts > first_bucket]
     return out.reset_index(drop=True)[["ts", "open", "high", "low", "close", "volume"]]
 
 
