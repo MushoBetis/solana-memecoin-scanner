@@ -6,3 +6,4 @@ numpy>=2.0
 plotly>=5.24
 python-dotenv>=1.0
 beautifulsoup4>=4.12
+axiomtradeapi>=1.1.6
