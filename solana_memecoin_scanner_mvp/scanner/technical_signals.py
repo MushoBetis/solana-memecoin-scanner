@@ -92,19 +92,38 @@ def _ema_exhaustion(df):
         return 0.0, turning_up
     return (75.0 if turning_up else 45.0), turning_up
 
-def _stage1(filter_df, detector_df):
+def _stage1(filter_df, detector_df, confirm_df=None):
     if not _bearish_context(filter_df):
         return 0.0, "MACD filtro sin tendencia bajista confirmada", False
     macd_score, bars, proximity = _macd_exhaustion(detector_df)
     ema_score, turning = _ema_exhaustion(detector_df)
+    # MACD keeps priority over EMA, as agreed for the exhaustion stage.
     total = 0.70 * macd_score + 0.30 * ema_score
-    # MACD exhaustion can qualify on its own; a strong EMA convergence is an alternative.
     eligible = macd_score > 0 or ema_score >= 75.0
+    confirmation = ""
+    if confirm_df is not None and len(confirm_df) >= 35:
+        confirm_score, confirm_bars, _ = _macd_exhaustion(confirm_df)
+        if confirm_score > 0:
+            total = min(100.0, total * 0.85 + 15.0)
+            confirmation = f"; confirmación {confirm_bars} barras MACD en marco secundario"
     if bars >= 2:
-        detail = f"MACD {bars} barras rojas decrecientes; proximidad a cero {proximity:.0%}; EMA convergencia {'y giro alcista' if turning else 'sin giro alcista'}; score ponderado {total:.1f}/100"
+        detail = f"MACD {bars} barras rojas decrecientes; proximidad a cero {proximity:.0%}; EMA convergencia {'y giro alcista' if turning else 'sin giro alcista'}; score ponderado {total:.1f}/100{confirmation}"
     else:
-        detail = f"MACD sin dos barras rojas decrecientes; EMA {'convergencia y giro alcista' if ema_score >= 75 else 'sin confirmación fuerte'}; score ponderado {total:.1f}/100"
+        detail = f"MACD sin dos barras rojas decrecientes; EMA {'convergencia y giro alcista' if ema_score >= 75 else 'sin confirmación fuerte'}; score ponderado {total:.1f}/100{confirmation}"
     return round(total, 2), detail, eligible
+
+def _stage1_route(c5, c1):
+    """15m primary, 5m fallback, 1m last-resort fallback; use only closed candles."""
+    c15 = _closed(_resample(c5, 15), 15)
+    if len(c15) >= 35:
+        return c15, c15, c5, "15m principal · 5m confirmación"
+    if len(c5) >= 35:
+        confirm = c1 if c1 is not None and len(c1) >= 35 else None
+        label = "5m alternativa · 1m confirmación" if confirm is not None else "5m alternativa"
+        return c5, c5, confirm, label
+    if c1 is not None and len(c1) >= 35:
+        return c1, c1, None, "1m último recurso"
+    return None, None, None, f"histórico insuficiente (15m={len(c15)}, 5m={len(c5)}, 1m={len(c1) if c1 is not None else 0})"
 
 def _stoch_level(x):
     if len(x) < 40 or pd.isna(x.stoch_k.iloc[-1]) or pd.isna(x.stoch_d.iloc[-1]):
@@ -145,28 +164,40 @@ def _stage2(detector_df):
     score = round(((sl + cl) / 6) * 100, 2) if aligned else 0.0
     return aligned, score, sl, cl, f"Stoch RSI nivel {sl}: {stxt}; CMF nivel {cl}: {ctxt}; {'dirección conjunta' if aligned else 'sin confluencia direccional'}"
 
-def evaluate(candles_5m, previous_stage=None):
+def evaluate(candles_5m, previous_stage=None, candles_1m=None):
+    prev = previous_stage or STAGE_WATCH
     if candles_5m is None or candles_5m.empty:
-        return 0.0, previous_stage or STAGE_WATCH, "Sin velas de 5 minutos; se conserva la etapa anterior", "—"
+        return 0.0, prev, "Sin velas de 5 minutos; se conserva la etapa anterior", "—"
+
     c5 = _closed(candles_5m, 5)
+    c1 = _closed(candles_1m, 1) if candles_1m is not None and not candles_1m.empty else pd.DataFrame()
+    # Stage 1 has its own faster timeframe ladder: 15m -> 5m -> 1m.
+    s1_filter, s1_detector, s1_confirm, s1_tf = _stage1_route(c5, c1)
+    if s1_filter is not None:
+        stage1_score, stage1_detail, stage1_valid = _stage1(s1_filter, s1_detector, s1_confirm)
+    else:
+        stage1_score, stage1_detail, stage1_valid = 0.0, s1_tf, False
+
+    # Stages 2 and 3 retain their already-agreed 1h/30m route and 30m/5m fallback.
     c30 = _closed(_resample(candles_5m, 30), 30)
     c60 = _closed(_resample(candles_5m, 60), 60)
-    # Main route: 1h filter -> 30m detector. Fallback: 30m filter -> 5m detector.
     if len(c60) >= 35 and len(c30) >= 40:
         filter_df, detector_df, detector_tf = c60, c30, "30m (filtro 1h)"
     elif len(c30) >= 35 and len(c5) >= 40:
         filter_df, detector_df, detector_tf = c30, c5, "5m (filtro 30m)"
     else:
-        return 0.0, previous_stage or STAGE_WATCH, f"Histórico insuficiente: 5m={len(c5)}, 30m={len(c30)}, 1h={len(c60)}; se conserva la etapa anterior", "—"
+        if prev in (STAGE_1, STAGE_2, STAGE_3):
+            return round(float(stage1_score), 2), prev, f"Etapa 1: {stage1_detail}; histórico superior insuficiente para reevaluar etapas 2/3; se conserva estado", s1_tf
+        if stage1_valid:
+            return round(float(stage1_score), 2), STAGE_1, f"{stage1_detail}; detector {s1_tf}", s1_tf
+        return 0.0, STAGE_WATCH, f"Etapa 1: {stage1_detail}; histórico superior insuficiente para etapas 2/3", s1_tf
 
-    stage1_score, stage1_detail, stage1_valid = _stage1(filter_df, detector_df)
     stage2_valid, stage2_score, stoch_level, cmf_level, stage2_detail = _stage2(detector_df)
     xdet = _enrich(detector_df)
     macd_cross_up = bool(len(xdet) >= 2 and xdet.macd.iloc[-2] <= xdet.signal.iloc[-2] and xdet.macd.iloc[-1] > xdet.signal.iloc[-1])
     macd_bullish = bool(len(xdet) >= 2 and xdet.macd.iloc[-1] > xdet.signal.iloc[-1])
-    prev = previous_stage or STAGE_WATCH
 
-    # Sequential state machine: Stage 3 can only trigger from a previously reached Stage 2.
+    # Strict sequential state machine: Stage 2/3 cannot be skipped.
     if prev == STAGE_3 and macd_bullish and stage2_valid:
         stage, points = STAGE_3, 100.0
         reason = f"MACD cruce alcista confirmado en vela cerrada · {detector_tf}; {stage2_detail}"
@@ -178,16 +209,15 @@ def evaluate(candles_5m, previous_stage=None):
         reason = f"{stage2_detail}; detector {detector_tf}"
     elif stage1_valid:
         stage, points = STAGE_1, stage1_score
-        reason = f"{stage1_detail}; detector {detector_tf}"
+        reason = f"{stage1_detail}; detector {s1_tf}"
     else:
         stage, points = STAGE_WATCH, max(stage1_score, stage2_score)
-        reason = f"{stage1_detail}; {stage2_detail}; detector {detector_tf}"
+        reason = f"Etapa 1: {stage1_detail}; Etapa 2: {stage2_detail}; detector Etapa 1 {s1_tf} / etapas 2-3 {detector_tf}"
 
     return round(float(points), 2), stage, reason, detector_tf
 
-
-def diagnose(candles_5m):
-    """Explain why a tracked token is still in observation; does not change signal state."""
+def diagnose(candles_5m, candles_1m=None):
+    """Explain Stage 1 and Stage 2 readiness without changing signal state."""
     result = {
         "history": "Insuficiente", "timeframe": "—", "bearish": "—",
         "macd_exhaustion": "—", "ema_convergence": "—",
@@ -198,30 +228,38 @@ def diagnose(candles_5m):
         return result
 
     c5 = _closed(candles_5m, 5)
-    c30 = _closed(_resample(candles_5m, 30), 30)
-    c60 = _closed(_resample(candles_5m, 60), 60)
-    if len(c60) >= 35 and len(c30) >= 40:
-        filter_df, detector_df = c60, c30
-        result["timeframe"] = "30m · filtro 1h"
-        result["history"] = f"Suficiente (1h={len(c60)}, 30m={len(c30)})"
-    elif len(c30) >= 35 and len(c5) >= 40:
-        filter_df, detector_df = c30, c5
-        result["timeframe"] = "5m · filtro 30m"
-        result["history"] = f"Suficiente (30m={len(c30)}, 5m={len(c5)})"
-    else:
-        result["history"] = f"Insuficiente (5m={len(c5)}, 30m={len(c30)}, 1h={len(c60)})"
-        result["reason"] = "Faltan velas cerradas para activar la ruta principal o alternativa"
+    c1 = _closed(candles_1m, 1) if candles_1m is not None and not candles_1m.empty else pd.DataFrame()
+    filter1, detector1, confirm1, tf1 = _stage1_route(c5, c1)
+    if filter1 is None:
+        result["history"] = tf1
+        result["reason"] = "Faltan velas cerradas para Etapa 1 en 15m, 5m y 1m"
         return result
 
-    bearish = _bearish_context(filter_df)
-    macd_score, bars, proximity = _macd_exhaustion(detector_df)
-    ema_score, turning = _ema_exhaustion(detector_df)
+    result["timeframe"] = tf1
+    result["history"] = f"Suficiente (marco Etapa 1: {len(detector1)} velas)"
+    bearish = _bearish_context(filter1)
+    macd_score, bars, proximity = _macd_exhaustion(detector1)
+    ema_score, turning = _ema_exhaustion(detector1)
     result["bearish"] = "Sí" if bearish else "No"
     result["macd_exhaustion"] = f"Sí · {bars} barras" if macd_score > 0 else f"No · {bars} barras"
     result["ema_convergence"] = "Sí · giro alcista" if ema_score >= 75 else ("Parcial · sin giro" if ema_score > 0 else "No")
     stage1_valid = bearish and (macd_score > 0 or ema_score >= 75)
 
-    enriched = _enrich(detector_df)
+    # Stage 2 diagnostics continue to use the established higher-timeframe route.
+    c30 = _closed(_resample(candles_5m, 30), 30)
+    c60 = _closed(_resample(candles_5m, 60), 60)
+    if len(c60) >= 35 and len(c30) >= 40:
+        detector2 = c30
+    elif len(c30) >= 35 and len(c5) >= 40:
+        detector2 = c5
+    else:
+        result["stoch"] = "Histórico insuficiente para Etapa 2"
+        result["cmf"] = "Histórico insuficiente para Etapa 2"
+        result["stage2"] = "Pendiente"
+        result["reason"] = "Cumple Etapa 1" if stage1_valid else "Todavía no cumple las condiciones de Etapa 1"
+        return result
+
+    enriched = _enrich(detector2)
     sl, srise, stxt = _stoch_level(enriched)
     cl, crise, ctxt = _cmf_level(enriched)
     stage2_valid = sl > 0 and cl > 0 and srise and crise
@@ -230,7 +268,7 @@ def diagnose(candles_5m):
     result["stage2"] = "Sí" if stage2_valid else "No"
 
     if not bearish:
-        reason = "Sin contexto bajista confirmado en el marco superior"
+        reason = "Sin contexto bajista confirmado en la temporalidad principal de Etapa 1"
     elif not stage1_valid:
         reason = "Hay contexto bajista, pero falta agotamiento MACD o convergencia EMA fuerte"
     elif stage2_valid:
@@ -239,3 +277,4 @@ def diagnose(candles_5m):
         reason = "Cumple Etapa 1; todavía no hay confluencia compradora Stoch RSI + CMF"
     result["reason"] = reason
     return result
+
