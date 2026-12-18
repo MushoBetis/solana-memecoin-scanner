@@ -15,6 +15,19 @@ def init():
         CREATE TABLE IF NOT EXISTS snapshots(mint TEXT,ts TEXT,price REAL,liquidity REAL,volume24 REAL,buys5m INTEGER,sells5m INTEGER);
         CREATE TABLE IF NOT EXISTS signals(id INTEGER PRIMARY KEY,mint TEXT,ts TEXT,stage TEXT,score REAL,reason TEXT);
         CREATE TABLE IF NOT EXISTS alert_state(mint TEXT PRIMARY KEY,stage TEXT);
+        CREATE TABLE IF NOT EXISTS signal_cycles(
+          id INTEGER PRIMARY KEY AUTOINCREMENT, mint TEXT NOT NULL, started_at TEXT NOT NULL,
+          ended_at TEXT, entry_price REAL, max_price REAL, max_multiple REAL DEFAULT 1.0,
+          max_stage TEXT, current_stage TEXT, current_score REAL, last_price REAL,
+          status TEXT NOT NULL DEFAULT 'ACTIVE'
+        );
+        CREATE INDEX IF NOT EXISTS idx_signal_cycles_active ON signal_cycles(status,mint);
+        CREATE TABLE IF NOT EXISTS signal_cycle_events(
+          id INTEGER PRIMARY KEY AUTOINCREMENT, cycle_id INTEGER NOT NULL, ts TEXT NOT NULL,
+          stage TEXT NOT NULL, score REAL, reason TEXT,
+          FOREIGN KEY(cycle_id) REFERENCES signal_cycles(id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_signal_cycle_events_cycle ON signal_cycle_events(cycle_id,ts);
         CREATE TABLE IF NOT EXISTS telegram_channels(username TEXT PRIMARY KEY,label TEXT,status TEXT,error TEXT,last_checked TEXT,post_count INTEGER DEFAULT 0);
         CREATE TABLE IF NOT EXISTS telegram_posts(
           username TEXT NOT NULL, post_id TEXT NOT NULL, label TEXT, posted_at TEXT, seen_at TEXT,
@@ -127,3 +140,82 @@ def put_candles_5m(pool, rows):
 def candles_5m(pool):
     with conn() as c:
         return pd.read_sql_query("SELECT * FROM candles_5m WHERE pool=? ORDER BY ts",c,params=(pool,))
+
+
+def update_signal_cycle(mint, ts, stage, score, reason, price):
+    """Maintain one active signal cycle per mint and preserve each stage transition."""
+    active_stage = stage != "EN OBSERVACIÓN"
+    price = float(price) if price is not None and pd.notna(price) and float(price) > 0 else None
+    with conn() as c:
+        active = c.execute(
+            "SELECT * FROM signal_cycles WHERE mint=? AND status='ACTIVE' ORDER BY id DESC LIMIT 1",
+            (mint,)
+        ).fetchone()
+        if not active_stage:
+            if active:
+                c.execute(
+                    "UPDATE signal_cycles SET ended_at=?, status='FINISHED', current_stage=? WHERE id=?",
+                    (ts, stage, active["id"])
+                )
+            return
+        if active is None:
+            c.execute(
+                """INSERT INTO signal_cycles
+                   (mint,started_at,entry_price,max_price,max_multiple,max_stage,current_stage,current_score,last_price,status)
+                   VALUES(?,?,?,?,?,?,?,?,?,'ACTIVE')""",
+                (mint,ts,price,price,1.0,stage,stage,score,price)
+            )
+            cycle_id = c.execute("SELECT last_insert_rowid()").fetchone()[0]
+            c.execute(
+                "INSERT INTO signal_cycle_events(cycle_id,ts,stage,score,reason) VALUES(?,?,?,?,?)",
+                (cycle_id,ts,stage,score,reason)
+            )
+            return
+        max_price = active["max_price"]
+        max_multiple = active["max_multiple"] or 1.0
+        if price is not None:
+            if max_price is None or price > max_price:
+                max_price = price
+            if active["entry_price"] and active["entry_price"] > 0:
+                max_multiple = max(max_multiple, price / active["entry_price"])
+        old_max_stage = active["max_stage"]
+        stage_rank = {
+            "ETAPA 1 · AGOTAMIENTO BAJISTA": 1,
+            "ETAPA 2 · PRESIÓN COMPRADORA": 2,
+            "ALERTA · CRUCE MACD ALCISTA": 3
+        }
+        if stage_rank.get(stage,0) > stage_rank.get(old_max_stage,0):
+            old_max_stage = stage
+        c.execute(
+            """UPDATE signal_cycles SET max_price=?,max_multiple=?,max_stage=?,
+               current_stage=?,current_score=?,last_price=? WHERE id=?""",
+            (max_price,max_multiple,old_max_stage,stage,score,price,active["id"])
+        )
+        if stage != active["current_stage"]:
+            c.execute(
+                "INSERT INTO signal_cycle_events(cycle_id,ts,stage,score,reason) VALUES(?,?,?,?,?)",
+                (active["id"],ts,stage,score,reason)
+            )
+
+def active_signal_cycles():
+    with conn() as c:
+        return pd.read_sql_query(
+            """SELECT sc.*,t.name,t.symbol,t.url FROM signal_cycles sc
+               LEFT JOIN tokens t ON t.mint=sc.mint
+               WHERE sc.status='ACTIVE' ORDER BY sc.current_score DESC,sc.started_at ASC""", c
+        )
+
+def historical_signal_cycles(limit=2000):
+    with conn() as c:
+        return pd.read_sql_query(
+            """SELECT sc.*,t.name,t.symbol,t.url FROM signal_cycles sc
+               LEFT JOIN tokens t ON t.mint=sc.mint
+               ORDER BY sc.started_at DESC LIMIT ?""", c, params=(limit,)
+        )
+
+def signal_cycle_events(cycle_id):
+    with conn() as c:
+        return pd.read_sql_query(
+            "SELECT ts,stage,score,reason FROM signal_cycle_events WHERE cycle_id=? ORDER BY id",
+            c, params=(cycle_id,)
+        )
