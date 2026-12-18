@@ -184,7 +184,7 @@ with t4:
             part["max_display"]=part.max_multiple.map(lambda v:f"{float(v):.2f}x" if pd.notna(v) else "—")
             part=part.rename(columns={"name":"Nombre","mint":"Contrato","started_at":"Entrada","score_display":"Puntuación","max_display":"Máximo desde entrada","url":"Mercado"})
             st.dataframe(
-                part[["token","Nombre","Contrato","Puntuación","Entrada","max_display","Mercado"]].rename(columns={"token":"Token","max_display":"Máximo desde entrada"}),
+                part[["token","Nombre","Contrato","Puntuación","Entrada","Máximo desde entrada","Mercado"]].rename(columns={"token":"Token"}),
                 use_container_width=True,hide_index=True,
                 column_config={
                     "Token":st.column_config.TextColumn("Token"),
