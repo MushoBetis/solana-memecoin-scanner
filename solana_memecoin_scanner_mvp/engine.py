@@ -81,7 +81,7 @@ def cycle():
 
         # Request 1m only when the 5m history is too short for the agreed fallback.
         candles_1m=db.candles_1m(t.pool)
-        if len(candles)<36:
+        if len(candles)<36 and (candles_1m.empty or int(candles_1m.ts.max()) < int(time.time())-180):
             rows_1m=cmc_ohlcv(t.pool,interval="1min",limit=500)
             if not rows_1m:rows_1m=ohlcv(t.pool,aggregate=1,limit=500)
             if rows_1m:db.put_candles_1m(t.pool,rows_1m)
@@ -157,7 +157,7 @@ def public_telegram_cycle():
                 if rows:db.put_candles_5m(t.pool,rows)
                 candles=db.candles_5m(t.pool)
             candles_1m=db.candles_1m(t.pool)
-            if len(candles)<36:
+            if len(candles)<36 and (candles_1m.empty or int(candles_1m.ts.max()) < int(time.time())-180):
                 rows_1m=cmc_ohlcv(t.pool,interval="1min",limit=500)
                 if not rows_1m:rows_1m=ohlcv(t.pool,aggregate=1,limit=500)
                 if rows_1m:db.put_candles_1m(t.pool,rows_1m)
