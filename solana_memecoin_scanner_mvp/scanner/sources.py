@@ -114,10 +114,13 @@ def new_pools():
         print("GeckoTerminal new pools:",e)
         return []
 
-def ohlcv(pool):
+def ohlcv(pool, aggregate=5):
+    """Fetch GeckoTerminal minute candles; aggregate=1 supports the fast fallback route."""
+    if aggregate not in (1, 5):
+        raise ValueError("aggregate must be 1 or 5")
     try:
         x=gecko(f"/networks/solana/pools/{pool}/ohlcv/minute",{
-            "aggregate":5,"limit":500,"currency":"usd","token":"base"
+            "aggregate":aggregate,"limit":500,"currency":"usd","token":"base"
         })
         return x.get("data",{}).get("attributes",{}).get("ohlcv_list",[])
     except Exception as e:
