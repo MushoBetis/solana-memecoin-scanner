@@ -54,7 +54,7 @@ st_autorefresh(interval=POLL_SECONDS*1000,key="refresh")
 st.caption(f"Motor en segundo plano · Mercado: {worker_status['market']} · Telegram: {worker_status['telegram'] if TELEGRAM_PUBLIC_ENABLED else 'Desactivado'}")
 tokens=db.tokens(); sig=db.signals(); calls=db.telegram_posts(); channels=db.telegram_channels(); stats=db.caller_stats()
 a,b,c,d=st.columns(4);a.metric("Tokens",len(tokens));b.metric("Pools con liquidez",int((tokens.liquidity.fillna(0)>0).sum()) if len(tokens) else 0);c.metric("Señales técnicas",len(sig));d.metric("Calls Telegram",len(calls))
-t1,t2,t3,t4=st.tabs(["Ranking mercado","Tokens e indicadores","Telegram callers","Señales técnicas"])
+t1,t2,t3,t4,t5=st.tabs(["Ranking mercado","Tokens e indicadores","Telegram callers","Etapas actuales","Histórico señales técnicas"])
 with t1:
     if tokens.empty:st.info("Todavía no hay tokens descubiertos.")
     else:
@@ -166,34 +166,65 @@ with t3:
         st.caption("Las métricas de rendimiento son observaciones del scanner, no backtests. El precio de entrada es el primer precio capturado tras detectar la llamada, no necesariamente el precio exacto de publicación.")
 
 with t4:
-    st.write("Progresión secuencial obligatoria: Etapa 1 (agotamiento bajista, MACD 70% + EMA 30%) → Etapa 2 (CMF y Stochastic RSI deben recuperarse en la misma dirección) → alerta final por cruce alcista del MACD en vela cerrada. Los tokens retroceden cuando dejan de cumplir su etapa. La puntuación es una valoración técnica experimental, no una probabilidad ni una recomendación de compra.")
-    if sig.empty:
-        st.info("Aún no hay señales.")
-    else:
-        signals_view=sig.copy()
-        signals_view=signals_view.sort_values("id",ascending=False).drop_duplicates("mint",keep="first").sort_values("score",ascending=False)
-        if not tokens.empty:
-            token_names=tokens[["mint","symbol","name","url"]].drop_duplicates("mint")
-            signals_view=signals_view.merge(token_names,on="mint",how="left")
+    st.write("Vista transitoria de los tokens que cumplen actualmente cada etapa. Desaparecen de estas tablas al avanzar, retroceder hasta observación o finalizar su ciclo.")
+    active=db.active_signal_cycles()
+    stage_groups=[
+        ("ETAPA 1 · AGOTAMIENTO BAJISTA","Etapa 1 · Agotamiento bajista"),
+        ("ETAPA 2 · PRESIÓN COMPRADORA","Etapa 2 · Presión compradora"),
+        ("ALERTA · CRUCE MACD ALCISTA","Etapa 3 · Alerta MACD")
+    ]
+    for stage_code,stage_label in stage_groups:
+        st.subheader(stage_label)
+        part=active[active.current_stage==stage_code].copy() if not active.empty else active.copy()
+        if part.empty:
+            st.info("No hay tokens actualmente en esta etapa.")
         else:
-            signals_view["symbol"]=None;signals_view["name"]=None;signals_view["url"]=None
-        signals_view["token"]=signals_view.apply(lambda r: (str(r.get("symbol") or r.get("name") or "Token") + " · " + str(r["mint"])[:6] + "…" + str(r["mint"])[-4:]),axis=1)
-        signals_view["score_display"]=signals_view["score"].map(lambda v: f"{float(v):.2f}/100")
-        signals_view["reason"]=signals_view["reason"].fillna("Sin descripción")
-        signals_view=signals_view.rename(columns={"stage":"Fase","reason":"Indicadores y aportación","mint":"Contrato","url":"Abrir token"})
-        signals_view=signals_view[["token","score_display","Fase","Indicadores y aportación","Contrato","Abrir token"]]
+            part["token"]=part.apply(lambda r: str(r.get("symbol") or r.get("name") or "Token"),axis=1)
+            part["score_display"]=part.current_score.map(lambda v:f"{float(v):.2f}/100" if pd.notna(v) else "—")
+            part["max_display"]=part.max_multiple.map(lambda v:f"{float(v):.2f}x" if pd.notna(v) else "—")
+            part=part.rename(columns={"name":"Nombre","mint":"Contrato","started_at":"Entrada","score_display":"Puntuación","max_display":"Máximo desde entrada","url":"Mercado"})
+            st.dataframe(
+                part[["token","Nombre","Contrato","Puntuación","Entrada","max_display","Mercado"]].rename(columns={"token":"Token","max_display":"Máximo desde entrada"}),
+                use_container_width=True,hide_index=True,
+                column_config={
+                    "Token":st.column_config.TextColumn("Token"),
+                    "Nombre":st.column_config.TextColumn("Nombre"),
+                    "Contrato":st.column_config.TextColumn("Contrato"),
+                    "Puntuación":st.column_config.TextColumn("Puntuación"),
+                    "Entrada":st.column_config.TextColumn("Entrada"),
+                    "Máximo desde entrada":st.column_config.TextColumn("Máximo desde entrada",help="Máximo múltiplo observado por el scanner desde el primer precio registrado al entrar en el mecanismo."),
+                    "Mercado":st.column_config.LinkColumn("Gráfico",display_text="Abrir mercado")
+                }
+            )
+
+with t5:
+    st.write("Registro permanente de cada ciclo de señal. Si un token sale del mecanismo y vuelve a entrar, se crea un ciclo nuevo e independiente.")
+    history=db.historical_signal_cycles()
+    if history.empty:
+        st.info("Todavía no hay ciclos históricos. Se registrarán cuando un token entre por primera vez en la Etapa 1.")
+    else:
+        history=history.copy()
+        history["token"]=history.apply(lambda r:str(r.get("symbol") or r.get("name") or "Token"),axis=1)
+        history["max_x"]=history.max_multiple.map(lambda v:f"{float(v):.2f}x" if pd.notna(v) else "—")
+        history["entry_display"]=history.entry_price.map(lambda v:f"{float(v):.10g}" if pd.notna(v) else "—")
+        history["max_price_display"]=history.max_price.map(lambda v:f"{float(v):.10g}" if pd.notna(v) else "—")
+        history["score_display"]=history.current_score.map(lambda v:f"{float(v):.2f}" if pd.notna(v) else "—")
+        history["estado"]=history.status.map(lambda v:"Activo" if v=="ACTIVE" else "Finalizado")
         st.dataframe(
-            signals_view,
-            use_container_width=True,
-            hide_index=True,
-            height=min(620, 90+len(signals_view)*58),
-            column_config={
-                "token":st.column_config.TextColumn("Token",width="medium"),
-                "score_display":st.column_config.TextColumn("Puntuación",width="small",help="Puntuación continua de 0 a 100. No representa probabilidad."),
-                "Fase":st.column_config.TextColumn("Fase",width="small"),
-                "Indicadores y aportación":st.column_config.TextColumn("Indicadores y aportación",width="large"),
-                "Contrato":st.column_config.TextColumn("Contrato",width="medium"),
-                "Abrir token":st.column_config.LinkColumn("Gráfico",display_text="Abrir mercado",width="medium")
-            }
+            history.rename(columns={"mint":"Contrato","started_at":"Primera entrada","ended_at":"Salida","max_stage":"Etapa máxima","entry_display":"Precio de entrada","max_price_display":"Precio máximo","score_display":"Última puntuación","max_x":"Máximo histórico"})[
+                ["token","Contrato","Primera entrada","Salida","estado","current_stage","Etapa máxima","Precio de entrada","Precio máximo","Máximo histórico","Última puntuación"]
+            ].rename(columns={"token":"Token","estado":"Estado","current_stage":"Última etapa"}),
+            use_container_width=True,hide_index=True,
+            column_config={"Contrato":st.column_config.TextColumn("Contrato"),"Máximo histórico":st.column_config.TextColumn("Máximo histórico",help="Máximo múltiplo de precio observado desde la entrada en este ciclo." )}
         )
-        st.caption("Se muestra la señal más reciente de cada contrato. Se ha retirado ts de la vista para dar espacio a la puntuación y a la explicación. Las aportaciones parciales muestran qué factores contribuyen al resultado.")
+        st.caption("El máximo se calcula con los precios que el scanner consigue consultar durante sus ciclos; no equivale a un máximo tick a tick ni recupera movimientos anteriores a la entrada.")
+        st.subheader("Detalle de progresión por ciclo")
+        labels={f"#{int(r.id)} · {r.symbol or r.name or r.mint[:8]} · {r.started_at}":int(r.id) for r in history.itertuples()}
+        chosen=st.selectbox("Seleccionar ciclo",list(labels),key="signal_history_cycle")
+        events=db.signal_cycle_events(labels[chosen])
+        if events.empty:
+            st.info("Este ciclo todavía no tiene cambios de etapa registrados.")
+        else:
+            events=events.rename(columns={"ts":"Fecha","stage":"Etapa","score":"Puntuación","reason":"Detalle"})
+            st.dataframe(events,use_container_width=True,hide_index=True)
+
