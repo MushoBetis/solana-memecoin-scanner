@@ -124,7 +124,12 @@ def cycle():
                     resolved=normalize_pair(max(pairs,key=lambda p:num((p.get("liquidity") or {}).get("usd"))),"DexScreener") if pairs else None
                 if resolved:
                     db.put_token(resolved);db.snapshot(resolved)
-                    t= db.tokens().query("mint == @t.mint").iloc[0]
+                    refreshed=db.tokens()
+                    match=refreshed[refreshed.mint==t.mint]
+                    if match.empty:
+                        db.mark_axiom_scanned(t.mint,now())
+                        continue
+                    t=match.iloc[0]
                 else:
                     db.mark_axiom_scanned(t.mint,now())
                     continue
@@ -143,7 +148,10 @@ def cycle():
             if not rows_1m:rows_1m=ohlcv(t.pool,aggregate=1,limit=500)
             if rows_1m:db.put_candles_1m(t.pool,rows_1m)
             candles_1m=db.candles_1m(t.pool)
-        if candles.empty and candles_1m.empty:continue
+        if candles.empty and candles_1m.empty:
+            if t.mint in set(axiom_queue.mint if not axiom_queue.empty else []):
+                db.mark_axiom_scanned(t.mint,now())
+            continue
 
         old=db.state(t.mint)
         previous_stage=old["stage"] if old else None
