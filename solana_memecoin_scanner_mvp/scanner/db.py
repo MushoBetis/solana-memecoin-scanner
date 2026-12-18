@@ -30,6 +30,12 @@ def init():
         );
         CREATE INDEX IF NOT EXISTS idx_signal_cycle_events_cycle ON signal_cycle_events(cycle_id,ts);
         CREATE TABLE IF NOT EXISTS telegram_channels(username TEXT PRIMARY KEY,label TEXT,status TEXT,error TEXT,last_checked TEXT,post_count INTEGER DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS axiom_trending_tokens(
+          mint TEXT PRIMARY KEY, periods TEXT NOT NULL DEFAULT '', first_seen TEXT NOT NULL,
+          last_seen TEXT NOT NULL, last_scanned TEXT, best_rank INTEGER
+        );
+        CREATE INDEX IF NOT EXISTS idx_axiom_trending_scan ON axiom_trending_tokens(last_scanned,last_seen);
+
         CREATE TABLE IF NOT EXISTS telegram_posts(
           username TEXT NOT NULL, post_id TEXT NOT NULL, label TEXT, posted_at TEXT, seen_at TEXT,
           message TEXT, message_url TEXT, mint TEXT, symbol TEXT, reported_mcap REAL, reported_liquidity REAL, reported_volume REAL, reported_holders INTEGER, reported_top10_pct REAL,
@@ -236,3 +242,41 @@ def put_candles_1m(pool, rows):
 def candles_1m(pool):
     with conn() as c:
         return pd.read_sql_query("SELECT * FROM candles_1m WHERE pool=? ORDER BY ts",c,params=(pool,))
+
+
+def record_axiom_trending(mint, periods, seen_at, rank=None):
+    """Persist every mint seen in Axiom Trending and merge its observed windows."""
+    with conn() as c:
+        row=c.execute("SELECT periods,first_seen,best_rank FROM axiom_trending_tokens WHERE mint=?",(mint,)).fetchone()
+        existing=set((row["periods"] or "").split(",")) if row else set()
+        existing.discard("")
+        existing.update(str(p) for p in periods if p)
+        best_rank=min([x for x in (row["best_rank"] if row else None,rank) if x is not None],default=None)
+        c.execute("""INSERT INTO axiom_trending_tokens(mint,periods,first_seen,last_seen,last_scanned,best_rank)
+          VALUES(?,?,?,?,NULL,?)
+          ON CONFLICT(mint) DO UPDATE SET periods=excluded.periods,last_seen=excluded.last_seen,
+          best_rank=excluded.best_rank""",
+          (mint,",".join(sorted(existing)),row["first_seen"] if row else seen_at,seen_at,best_rank))
+
+def axiom_queue_tokens(limit=12):
+    """Return Axiom-discovered tokens due for a technical scan, oldest scan first."""
+    with conn() as c:
+        return pd.read_sql_query("""SELECT t.*,a.periods AS axiom_periods,a.first_seen AS axiom_first_seen,
+          a.last_seen AS axiom_last_seen,a.last_scanned AS axiom_last_scanned,a.best_rank AS axiom_best_rank
+          FROM axiom_trending_tokens a JOIN tokens t ON t.mint=a.mint
+          ORDER BY CASE WHEN a.last_scanned IS NULL THEN 0 ELSE 1 END,
+          a.last_scanned ASC,a.last_seen DESC LIMIT ?""",c,params=(int(limit),))
+
+def mark_axiom_scanned(mint, scanned_at):
+    with conn() as c:
+        c.execute("UPDATE axiom_trending_tokens SET last_scanned=? WHERE mint=?",(scanned_at,mint))
+
+def axiom_trending_list(limit=500):
+    with conn() as c:
+        return pd.read_sql_query("""SELECT a.*,t.name,t.symbol,t.price,t.liquidity,t.pool,t.source,t.url
+          FROM axiom_trending_tokens a LEFT JOIN tokens t ON t.mint=a.mint
+          ORDER BY a.last_seen DESC LIMIT ?""",c,params=(int(limit),))
+
+def axiom_trending_count():
+    with conn() as c:
+        return c.execute("SELECT COUNT(*) FROM axiom_trending_tokens").fetchone()[0]
