@@ -64,8 +64,8 @@ Los indicadores necesitan histórico. En pools recién creados, GeckoTerminal pu
 La pestaña utiliza una máquina de estados estrictamente secuencial. Un token no puede saltarse etapas y retrocede a la etapa que todavía cumpla si pierde las condiciones de la actual.
 
 1. **Etapa 1 · Agotamiento bajista**
-   - Ruta principal: MACD de 1h como filtro de tendencia bajista y MACD/EMA de 30m para detectar agotamiento.
-   - Ruta alternativa si falta histórico suficiente: filtro de 30m y detector de 5m.
+   - Ruta principal: MACD de 15m como filtro de tendencia bajista y MACD/EMA de 5m para detectar agotamiento.
+   - Ruta alternativa si falta histórico suficiente: filtro de 5m y detector de 1m. Esta ruta no se mezcla con la principal: se selecciona solo cuando la ruta 15m+5m no dispone del histórico cerrado mínimo.
    - MACD tiene un peso del 70% y prioridad sobre EMA (30%). El contexto bajista puede identificarse por cruce bajista reciente de MACD o, como alternativa, por cruce bajista de EMA 9/21.
    - El MACD puntúa dos o tres barras rojas consecutivas decrecientes; tres reciben más puntuación. También puntúa la proximidad del histograma a cero.
    - EMA 9/21 puntúa la convergencia y el giro ascendente de EMA 9. Una convergencia fuerte con giro alcista puede actuar como alternativa si MACD todavía no ofrece el agotamiento.
@@ -75,7 +75,7 @@ La pestaña utiliza una máquina de estados estrictamente secuencial. Un token n
    - Stochastic RSI: nivel 1 sobreventa y recuperación bajo 20; nivel 2 salida de sobreventa y ascenso; nivel 3 cruce alcista %K sobre %D cerca de la zona baja.
    - CMF: nivel 1 deja de caer y se recupera todavía en negativo; nivel 2 continúa negativo pero reduce su distancia a cero; nivel 3 cruza por encima de cero y sigue aumentando.
    - Ambos indicadores deben avanzar en la misma dirección. Pueden estar en niveles distintos; la puntuación conjunta refleja el progreso de ambos.
-   - El detector usa la temporalidad de 30m en la ruta principal y 5m en la alternativa.
+   - El detector usa 5m en la ruta principal y 1m en la alternativa.
 
 3. **Etapa 3 · Alerta MACD**
    - Requiere que el token haya alcanzado previamente la etapa 2.
@@ -84,7 +84,7 @@ La pestaña utiliza una máquina de estados estrictamente secuencial. Un token n
    - Se envía una alerta a Telegram si el bot y el chat ID están configurados. La pestaña registra la fase aunque no haya bot conectado.
    - La alerta se vuelve a permitir si el token retrocede y más adelante completa de nuevo la secuencia.
 
-**Datos:** el motor solicita velas OHLCV de 5 minutos (hasta 500) y agrega velas de 30m y 1h. CoinMarketCap es la fuente prioritaria; GeckoTerminal se usa como respaldo. El histórico insuficiente se muestra como “EN OBSERVACIÓN” con el detalle de las velas disponibles. Se descartan velas todavía abiertas para evitar señales intrabar.
+**Datos:** el motor solicita velas OHLCV de 5 minutos y 1 minuto (hasta 500 por intervalo). CoinMarketCap es la fuente prioritaria; GeckoTerminal se usa como respaldo. Las velas de 15m se agregan desde 5m; las velas de 5m de la ruta alternativa se agregan desde 1m. Se almacenan por separado las velas 5m y 1m. El histórico insuficiente se muestra como “EN OBSERVACIÓN” con el detalle de las velas disponibles. Se descartan velas todavía abiertas para evitar señales intrabar.
 
 **Importante:** es una primera implementación técnica, no una estrategia validada. Los umbrales, el comportamiento en tokens muy nuevos, la latencia de las fuentes y el rendimiento deben comprobarse con backtesting y observación en paper trading. La puntuación no es una probabilidad ni una recomendación de compra.
 
@@ -163,3 +163,14 @@ Nunca compartas el token del bot públicamente. No introduzcas tu seed phrase ni
 - **Telegram devuelve HTTP 429:** se ha alcanzado un límite temporal. Espera y no reduzcas el intervalo de sondeo.
 - **No hay score técnico:** el pool puede ser demasiado nuevo, tener poca liquidez o carecer de velas suficientes.
 - **El dashboard deja de actualizar:** revisa que la consola siga abierta y que Windows no haya suspendido el PC.
+
+
+#### Pruebas automáticas
+
+Desde la carpeta `solana_memecoin_scanner_mvp`, ejecuta:
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+Las pruebas offline verifican las dos rutas temporales, la agregación OHLCV, la exclusión de velas abiertas y que la máquina de estados no salte etapas y retroceda cuando corresponde. No sustituyen la prueba con datos reales ni un backtest.
