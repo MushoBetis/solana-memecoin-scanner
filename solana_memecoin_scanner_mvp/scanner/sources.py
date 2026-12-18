@@ -26,6 +26,8 @@ def new_pools():
     except Exception as e: print("new pools",e); return []
 def ohlcv(pool):
     try:
-        x=gecko(f"/networks/solana/pools/{pool}/ohlcv/minute",{"aggregate":1,"limit":120,"currency":"usd","token":"base"})
+        # Keep a longer 1m base series; 5m and 15m are derived locally to avoid
+        # multiplying calls against GeckoTerminal's public rate limit.
+        x=gecko(f"/networks/solana/pools/{pool}/ohlcv/minute",{"aggregate":1,"limit":1000,"currency":"usd","token":"base"})
         return x.get("data",{}).get("attributes",{}).get("ohlcv_list",[])
     except Exception as e: print("ohlcv",e); return []
