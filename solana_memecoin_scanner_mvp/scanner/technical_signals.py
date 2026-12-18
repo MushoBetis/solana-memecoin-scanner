@@ -24,7 +24,8 @@ def _resample(df, minutes):
     out = x.resample(f"{minutes}min", origin="epoch", label="left", closed="left").agg(
         {"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"}
     ).dropna(subset=["open", "high", "low", "close"])
-    out["ts"] = (out.index.astype("int64") // 10**9).astype("int64")
+    # Timestamp conversion via datetime.timestamp() is stable across pandas datetime resolutions.
+    out["ts"] = [int(value.timestamp()) for value in out.index]
     # Drop a partial first aggregate when the fetched history starts mid-window.
     first_ts = int(x.index[0].timestamp())
     first_bucket = (first_ts // (minutes * 60)) * (minutes * 60)
