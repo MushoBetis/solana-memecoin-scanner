@@ -45,7 +45,7 @@ Al arrancar por primera vez se copia `.env.example` a `.env`. Puedes ajustar:
 - `MAX_TRACKED_POOLS=12`: máximo de pools consultados por ciclo. Los tokens Axiom tienen prioridad y se recorren por tandas, sin abandonar los que llevan más tiempo esperando.
 - `AXIOM_TRENDING_ENABLED=true`: activa la consulta de Axiom Discover → Trending.
 - `AXIOM_TRENDING_PERIODS=5m,1h,6h,24h,7d`: ventanas de Trending consultadas en cada ciclo.
-- `AXIOM_ACCESS_TOKEN` y `AXIOM_REFRESH_TOKEN`: tokens de sesión Axiom. Se pueden configurar en `.env` local o en el gestor de secretos del alojamiento. No los subas a GitHub ni los compartas en el chat.
+- `AXIOM_ACCESS_TOKEN` y `AXIOM_REFRESH_TOKEN`: tokens de sesión Axiom. En local se configuran en `.env`; en Streamlit Community Cloud, en **App → Settings → Secrets** con formato TOML, por ejemplo `AXIOM_ACCESS_TOKEN = \"...\"` y `AXIOM_REFRESH_TOKEN = \"...\"`. No los subas a GitHub ni los compartas en el chat.
 - `AXIOM_STORAGE_DIR=data/axiom_auth`: almacenamiento local cifrado del SDK para la sesión y su renovación.
 - `GECKO_CALLS_PER_MINUTE=8`: limitador conservador compartido por las consultas a CoinMarketCap y GeckoTerminal.
 
@@ -61,7 +61,7 @@ El scanner guarda canal, fecha, URL, contrato, ticker y métricas publicadas en 
 
 - Base local: `data/scanner.db` (SQLite). Haz una copia si quieres conservar el historial.
 - No se conecta ninguna wallet, no se firma nada y no se ejecutan compras/ventas.
-- No introduzcas seed phrases, claves privadas ni credenciales de exchange. Los tokens de sesión de Axiom son credenciales privadas: guárdalos solo en `.env` local o en Secrets del alojamiento; el repositorio ignora la carpeta local de autenticación.
+- No introduzcas seed phrases, claves privadas ni credenciales de exchange. Los tokens de sesión de Axiom son credenciales privadas: guárdalos solo en `.env` local o en Secrets del alojamiento; el repositorio ignora la carpeta local de autenticación. No pegues esos valores en conversaciones ni en archivos públicos.
 - Las consultas públicas de Telegram son solicitudes web normales a `t.me/s/`; el scraper no inicia sesión ni elude controles de acceso.
 
 ## Limitaciones conocidas
