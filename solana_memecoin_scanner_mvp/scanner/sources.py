@@ -114,10 +114,11 @@ def new_pools():
         print("GeckoTerminal new pools:",e)
         return []
 
-def ohlcv(pool):
+def ohlcv(pool, aggregate=5, limit=500):
+    """Fetch pool candles at 1m or 5m granularity from GeckoTerminal."""
     try:
         x=gecko(f"/networks/solana/pools/{pool}/ohlcv/minute",{
-            "aggregate":5,"limit":500,"currency":"usd","token":"base"
+            "aggregate":int(aggregate),"limit":int(limit),"currency":"usd","token":"base"
         })
         return x.get("data",{}).get("attributes",{}).get("ohlcv_list",[])
     except Exception as e:
