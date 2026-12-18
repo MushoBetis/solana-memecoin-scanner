@@ -4,6 +4,7 @@ import time
 from scanner.sources import dex_discovery,dex_pairs,new_pools,ohlcv,now
 from scanner.config import MAX_TRACKED_POOLS,MIN_LIQUIDITY_USD
 from scanner.indicators import score
+from scanner.timeframes import aggregate_candles,stage1_analysis
 from scanner.telegram import send
 def num(x):
     try:return float(x or 0)
@@ -40,7 +41,12 @@ def cycle():
         if rows:db.put_candles(t.pool,rows)
         candles=db.candles(t.pool)
         if candles.empty:continue
+        # Stage 1 timeframe stack: 15m primary, 5m confirmation, 1m fallback.
+        c5=aggregate_candles(candles,5)
+        c15=aggregate_candles(candles,15)
+        s1_pts,s1_status,s1_reason,s1_tf=stage1_analysis(candles,c5,c15)
         pts,stage,reason=score(candles,float(t.liquidity or 0),int(t.buys5m or 0),int(t.sells5m or 0))
+        reason=f"Etapa 1 [{s1_tf}] {s1_status} ({s1_pts}/100): {s1_reason} || Motor técnico actual: {reason}"
         if stage in ("PREPARACIÓN","ACTIVACIÓN","CONFIRMACIÓN"):
             db.save_signal(t.mint,now(),stage,pts,reason)
             old=db.state(t.mint)
@@ -61,20 +67,16 @@ def public_telegram_cycle():
         posts=result.get("posts",[])
         db.save_channel(result.get("label",result["username"]),result["username"],result["status"],result.get("error"),result.get("checked",checked),len(posts))
         for p in posts:
-            # Keep only contract-bearing posts: ticker-only mentions are too ambiguous to trade or score.
             if not p.get("mint"):
                 continue
             if db.save_public_post(result.get("label",result["username"]),result["username"],p,checked):
                 new_posts+=1
-
-    # Evaluate a small, bounded set of recent calls per cycle to keep free API usage modest.
     calls=db.telegram_posts(160)
     if calls.empty:
         return {"status":"ok", "new_posts":new_posts, "channels":channel_results}
     unique=calls.dropna(subset=["mint"]).drop_duplicates("mint")
     if unique.empty:
         return {"status":"ok", "new_posts":new_posts, "channels":channel_results}
-    # Rotate through the recent call set instead of sampling only the newest 12 forever.
     start=(int(time.time()//TELEGRAM_POLL_SECONDS)*12) % len(unique)
     order=[(start+i) % len(unique) for i in range(min(12,len(unique)))]
     recent=unique.iloc[order]
