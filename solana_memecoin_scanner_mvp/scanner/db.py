@@ -171,13 +171,17 @@ def update_signal_cycle(mint, ts, stage, score, reason, price):
                 (cycle_id,ts,stage,score,reason)
             )
             return
+        entry_price = active["entry_price"]
         max_price = active["max_price"]
         max_multiple = active["max_multiple"] or 1.0
         if price is not None:
+            if entry_price is None:
+                entry_price = price
+                max_price = price if max_price is None else max_price
             if max_price is None or price > max_price:
                 max_price = price
-            if active["entry_price"] and active["entry_price"] > 0:
-                max_multiple = max(max_multiple, price / active["entry_price"])
+            if entry_price and entry_price > 0:
+                max_multiple = max(max_multiple, price / entry_price)
         old_max_stage = active["max_stage"]
         stage_rank = {
             "ETAPA 1 · AGOTAMIENTO BAJISTA": 1,
@@ -187,9 +191,9 @@ def update_signal_cycle(mint, ts, stage, score, reason, price):
         if stage_rank.get(stage,0) > stage_rank.get(old_max_stage,0):
             old_max_stage = stage
         c.execute(
-            """UPDATE signal_cycles SET max_price=?,max_multiple=?,max_stage=?,
+            """UPDATE signal_cycles SET entry_price=?,max_price=?,max_multiple=?,max_stage=?,
                current_stage=?,current_score=?,last_price=? WHERE id=?""",
-            (max_price,max_multiple,old_max_stage,stage,score,price,active["id"])
+            (entry_price,max_price,max_multiple,old_max_stage,stage,score,price,active["id"])
         )
         if stage != active["current_stage"]:
             c.execute(
