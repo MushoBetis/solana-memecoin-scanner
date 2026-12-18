@@ -1,9 +1,10 @@
 import time,threading,streamlit as st,pandas as pd,plotly.express as px
 from streamlit_autorefresh import st_autorefresh
 from scanner import db
-from scanner.config import POLL_SECONDS,MIN_LIQUIDITY_USD,TELEGRAM_POLL_SECONDS,TELEGRAM_PUBLIC_ENABLED
+from scanner.config import POLL_SECONDS,MIN_LIQUIDITY_USD,MAX_TRACKED_POOLS,TELEGRAM_POLL_SECONDS,TELEGRAM_PUBLIC_ENABLED
 from engine import cycle,public_telegram_cycle
 from scanner.indicators import enrich
+from scanner.technical_signals import diagnose, STAGE_WATCH
 from scanner.telegram_public import CHANNELS
 st.set_page_config(page_title="Solana Memecoin Scanner",page_icon="🛰️",layout="wide")
 db.init()
@@ -196,6 +197,45 @@ with t4:
                     "Mercado":st.column_config.LinkColumn("Gráfico",display_text="Abrir mercado")
                 }
             )
+
+
+    st.divider()
+    st.subheader("Diagnóstico · tokens en observación")
+    st.caption("Explica qué requisito técnico falta. Es una lectura informativa: no modifica etapas, puntuaciones ni entradas del motor.")
+
+    candidates = tokens[tokens.liquidity.fillna(0) >= MIN_LIQUIDITY_USD].drop_duplicates("pool").head(MAX_TRACKED_POOLS).copy() if not tokens.empty else tokens.copy()
+    diagnostic_rows = []
+    for token in candidates.itertuples():
+        state_row = db.state(token.mint)
+        current_stage = state_row["stage"] if state_row else STAGE_WATCH
+        if current_stage != STAGE_WATCH:
+            continue
+        token_name = token.symbol or token.name or token.mint
+        if not isinstance(token.pool, str) or not token.pool:
+            info = {"history":"Sin pool","timeframe":"—","bearish":"—","macd_exhaustion":"—","ema_convergence":"—","stoch":"—","cmf":"—","stage2":"—","reason":"No se ha identificado un pool válido"}
+        else:
+            token_candles = db.candles_5m(token.pool)
+            info = diagnose(token_candles)
+        diagnostic_rows.append({
+            "Token": token_name,
+            "Contrato": token.mint,
+            "Contexto bajista": info["bearish"],
+            "MACD agotamiento": info["macd_exhaustion"],
+            "EMA convergencia": info["ema_convergence"],
+            "Stoch RSI": info["stoch"],
+            "CMF": info["cmf"],
+            "Etapa 2": info["stage2"],
+            "Histórico": info["history"],
+            "Temporalidad": info["timeframe"],
+            "Motivo de no entrada": info["reason"]
+        })
+
+    if diagnostic_rows:
+        diagnostic_df = pd.DataFrame(diagnostic_rows)
+        st.dataframe(diagnostic_df, use_container_width=True, hide_index=True)
+        st.caption(f"Mostrando {len(diagnostic_rows)} tokens en observación dentro del cupo de {MAX_TRACKED_POOLS} pools. El motor solo analiza pools con liquidez mínima de ${MIN_LIQUIDITY_USD:,.0f}; los demás tokens descubiertos no entran en este diagnóstico.")
+    else:
+        st.info("No hay tokens en observación dentro del conjunto de pools que el motor está analizando.")
 
 with t5:
     st.write("Registro permanente de cada ciclo de señal. Si un token sale del mecanismo y vuelve a entrar, se crea un ciclo nuevo e independiente.")
