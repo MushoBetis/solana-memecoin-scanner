@@ -167,7 +167,7 @@ with t3:
         st.caption("Las métricas de rendimiento son observaciones del scanner, no backtests. El precio de entrada es el primer precio capturado tras detectar la llamada, no necesariamente el precio exacto de publicación.")
 
 with t4:
-    st.write("Vista transitoria de los tokens que cumplen actualmente cada etapa. Desaparecen de estas tablas al avanzar, retroceder hasta observación o finalizar su ciclo.")
+    st.write("Motor secuencial: ruta principal 15m + 5m; alternativa 5m + 1m cuando falta histórico para la principal. Solo se evalúan velas cerradas. Las monedas avanzan etapa por etapa y retroceden cuando dejan de cumplir sus condiciones.")
     active=db.active_signal_cycles()
     stage_groups=[
         ("ETAPA 1 · AGOTAMIENTO BAJISTA","Etapa 1 · Agotamiento bajista"),
@@ -215,7 +215,8 @@ with t4:
             info = {"history":"Sin pool","timeframe":"—","bearish":"—","macd_exhaustion":"—","ema_convergence":"—","stoch":"—","cmf":"—","stage2":"—","reason":"No se ha identificado un pool válido"}
         else:
             token_candles = db.candles_5m(token.pool)
-            info = diagnose(token_candles)
+            token_candles_1m = db.candles_1m(token.pool)
+            info = diagnose(token_candles, token_candles_1m)
         diagnostic_rows.append({
             "Token": token_name,
             "Contrato": token.mint,
