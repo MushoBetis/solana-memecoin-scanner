@@ -67,3 +67,25 @@ El scanner guarda canal, fecha, URL, contrato, ticker y métricas publicadas en 
 - No están implementados/validados: concentración completa de holders, historial del deployer, clusters de wallets, wash trading, buyer acceleration a nivel de trades, backtest DacityCoin/ApeonX y calibración estadística de scores.
 - CMF/MFI y BBWP son aproximaciones dependientes de la calidad y longitud del histórico OHLCV. El motor secuencial de señales técnicas es una primera implementación heurística; sus umbrales deben validarse con histórico antes de considerarlo fiable.
 - No es asesoramiento financiero ni promete rentabilidad.
+
+
+## Motor técnico secuencial (versión experimental)
+
+El motor técnico utiliza dos rutas de temporalidad:
+
+- **Principal: 15m + 5m.** El contexto bajista se evalúa en velas de 15 minutos y el agotamiento se detecta en velas de 5 minutos.
+- **Alternativa: 5m + 1m.** Solo se activa cuando no hay histórico cerrado suficiente para la ruta principal. El contexto se evalúa en 5 minutos y el detector en 1 minuto.
+
+El sistema solicita y almacena velas de 5m y 1m. Las velas de 15m y las de 5m de la ruta alternativa se agregan desde datos OHLCV de menor intervalo. Solo se evalúan velas cerradas.
+
+La progresión es estrictamente secuencial: Observación → Etapa 1 (agotamiento bajista) → Etapa 2 (confluencia Stoch RSI + CMF en dirección compradora) → Etapa 3 (cruce MACD alcista confirmado). Si las condiciones de la etapa actual desaparecen, el token retrocede a la etapa más avanzada cuyas condiciones siga cumpliendo. La alternativa de 1m no permite saltarse etapas.
+
+### Pruebas offline
+
+Desde la carpeta `solana_memecoin_scanner_mvp` ejecuta:
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+Las pruebas comprueban agregación OHLCV, selección de rutas, exclusión de velas abiertas y progresión/regresión secuencial. No sustituyen una validación con datos reales de mercado ni un backtest.

@@ -12,6 +12,7 @@ def init():
         CREATE TABLE IF NOT EXISTS tokens(mint TEXT PRIMARY KEY,name TEXT,symbol TEXT,source TEXT,url TEXT,pool TEXT,dex TEXT,price REAL,liquidity REAL,volume24 REAL,buys5m INTEGER,sells5m INTEGER,updated TEXT);
         CREATE TABLE IF NOT EXISTS candles(pool TEXT,ts INTEGER,open REAL,high REAL,low REAL,close REAL,volume REAL,PRIMARY KEY(pool,ts));
         CREATE TABLE IF NOT EXISTS candles_5m(pool TEXT,ts INTEGER,open REAL,high REAL,low REAL,close REAL,volume REAL,PRIMARY KEY(pool,ts));
+        CREATE TABLE IF NOT EXISTS candles_1m(pool TEXT,ts INTEGER,open REAL,high REAL,low REAL,close REAL,volume REAL,PRIMARY KEY(pool,ts));
         CREATE TABLE IF NOT EXISTS snapshots(mint TEXT,ts TEXT,price REAL,liquidity REAL,volume24 REAL,buys5m INTEGER,sells5m INTEGER);
         CREATE TABLE IF NOT EXISTS signals(id INTEGER PRIMARY KEY,mint TEXT,ts TEXT,stage TEXT,score REAL,reason TEXT);
         CREATE TABLE IF NOT EXISTS alert_state(mint TEXT PRIMARY KEY,stage TEXT);
@@ -222,4 +223,21 @@ def signal_cycle_events(cycle_id):
         return pd.read_sql_query(
             "SELECT ts,stage,score,reason FROM signal_cycle_events WHERE cycle_id=? ORDER BY id",
             c, params=(cycle_id,)
+        )
+
+
+def put_candles_1m(pool, rows):
+    """Persist one-minute OHLCV bars used only by the technical fallback route."""
+    with conn() as c:
+        for r in rows:
+            c.execute("""INSERT INTO candles_1m VALUES(?,?,?,?,?,?,?)
+            ON CONFLICT(pool,ts) DO UPDATE SET open=excluded.open,high=excluded.high,
+            low=excluded.low,close=excluded.close,volume=excluded.volume""",
+            (pool,int(r[0]),*map(float,r[1:6])))
+
+
+def candles_1m(pool):
+    with conn() as c:
+        return pd.read_sql_query(
+            "SELECT * FROM candles_1m WHERE pool=? ORDER BY ts", c, params=(pool,)
         )
