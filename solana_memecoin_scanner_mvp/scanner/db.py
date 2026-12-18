@@ -264,6 +264,7 @@ def axiom_queue_tokens(limit=12):
         return pd.read_sql_query("""SELECT t.*,a.periods AS axiom_periods,a.first_seen AS axiom_first_seen,
           a.last_seen AS axiom_last_seen,a.last_scanned AS axiom_last_scanned,a.best_rank AS axiom_best_rank
           FROM axiom_trending_tokens a JOIN tokens t ON t.mint=a.mint
+          WHERE datetime(a.last_seen)>=datetime('now','-24 hours')
           ORDER BY CASE WHEN a.last_scanned IS NULL THEN 0 ELSE 1 END,
           a.last_scanned ASC,a.last_seen DESC LIMIT ?""",c,params=(int(limit),))
 
