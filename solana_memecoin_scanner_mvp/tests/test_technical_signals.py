@@ -58,7 +58,7 @@ class TimeframeRouteTests(unittest.TestCase):
         self.assertIsNone(history["route"])
 
     def test_resample_aggregates_ohlcv_correctly(self):
-        c1 = candles(5, 60)
+        c1 = candles(5, 60, end_ts=(int(time.time()) // 300) * 300)
         out = ts._resample(c1, 5)
         self.assertEqual(len(out), 1)
         self.assertAlmostEqual(out.iloc[0].open, c1.iloc[0].open)
