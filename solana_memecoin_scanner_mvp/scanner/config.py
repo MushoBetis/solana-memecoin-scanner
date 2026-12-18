@@ -12,3 +12,7 @@ GECKO="https://api.geckoterminal.com/api/v2"
 CMC_BASE="https://pro-api.coinmarketcap.com/public-api"
 TELEGRAM_PUBLIC_ENABLED=os.getenv("TELEGRAM_PUBLIC_ENABLED","true").lower() in ("1","true","yes","on")
 TELEGRAM_POLL_SECONDS=max(180,int(os.getenv("TELEGRAM_POLL_SECONDS","300")))
+
+AXIOM_ENABLED=os.getenv("AXIOM_TRENDING_ENABLED","true").lower() in ("1","true","yes","on")
+AXIOM_TRENDING_PERIODS=tuple(x.strip().lower() for x in os.getenv("AXIOM_TRENDING_PERIODS","5m,1h,6h,24h,7d").split(",") if x.strip())
+AXIOM_STORAGE_DIR=os.getenv("AXIOM_STORAGE_DIR","data/axiom_auth")

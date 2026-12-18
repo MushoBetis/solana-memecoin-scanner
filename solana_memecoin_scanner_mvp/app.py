@@ -1,7 +1,7 @@
 import time,threading,streamlit as st,pandas as pd,plotly.express as px
 from streamlit_autorefresh import st_autorefresh
 from scanner import db
-from scanner.config import POLL_SECONDS,MIN_LIQUIDITY_USD,MAX_TRACKED_POOLS,TELEGRAM_POLL_SECONDS,TELEGRAM_PUBLIC_ENABLED
+from scanner.config import POLL_SECONDS,MIN_LIQUIDITY_USD,MAX_TRACKED_POOLS,TELEGRAM_POLL_SECONDS,TELEGRAM_PUBLIC_ENABLED,AXIOM_ENABLED,AXIOM_TRENDING_PERIODS
 from engine import cycle,public_telegram_cycle
 from scanner.indicators import enrich
 from scanner.technical_signals import diagnose, STAGE_WATCH
@@ -11,7 +11,7 @@ db.init()
 
 @st.cache_resource
 def start_background_scanner():
-    status={"market":"Pendiente","telegram":"Pendiente"}
+    status={"market":"Pendiente","telegram":"Pendiente","axiom":"Pendiente"}
     def worker():
         next_market=0
         next_telegram=0
@@ -19,10 +19,20 @@ def start_background_scanner():
             current=time.time()
             if current>=next_market:
                 try:
-                    cycle()
+                    result=cycle()
                     status["market"]="OK · "+time.strftime("%H:%M:%S")
+                    axiom_state=result.get("axiom_status","disabled")
+                    if axiom_state=="ok":
+                        status["axiom"]=f"OK · {result.get('axiom_imported',0)} tokens · "+time.strftime("%H:%M:%S")
+                    elif axiom_state=="needs_auth":
+                        status["axiom"]="Necesita credenciales Axiom"
+                    elif axiom_state=="disabled":
+                        status["axiom"]="Desactivado"
+                    else:
+                        status["axiom"]=f"{axiom_state} · {result.get('axiom_error') or 'sin tokens nuevos'}"
                 except Exception as e:
                     status["market"]="Error · "+str(e)[:180]
+                    status["axiom"]="Error · "+str(e)[:140]
                 next_market=time.time()+POLL_SECONDS
             if TELEGRAM_PUBLIC_ENABLED and current>=next_telegram:
                 try:
@@ -37,12 +47,14 @@ def start_background_scanner():
 
 worker_status=start_background_scanner()
 st.title("🛰️ Solana Memecoin Scanner")
-st.caption("MVP · CoinMarketCap prioritario · DexScreener alternativo · sin wallet")
+st.caption("MVP · Axiom Discover/Trending prioritario para descubrir tokens · CoinMarketCap para mercado y velas · sin wallet")
 with st.sidebar:
-    st.write(f"Mercado: {POLL_SECONDS}s | Telegram público: {TELEGRAM_POLL_SECONDS}s | Liquidez mínima: ${MIN_LIQUIDITY_USD:,.0f}")
+    st.write(f"Mercado: {POLL_SECONDS}s | Axiom Trending: {POLL_SECONDS}s | Telegram público: {TELEGRAM_POLL_SECONDS}s | Liquidez mínima general: ${MIN_LIQUIDITY_USD:,.0f}")
     if st.button("Ejecutar ciclo de mercado ahora",type="primary"):
-        with st.spinner("Consultando CoinMarketCap, DexScreener y GeckoTerminal..."):
-            try:cycle();st.success("Ciclo de mercado completado")
+        with st.spinner("Consultando Axiom Trending, CoinMarketCap, DexScreener y GeckoTerminal..."):
+            try:
+                result=cycle()
+                st.success(f"Ciclo completado · Axiom: {result.get('axiom_imported',0)} tokens · estado: {result.get('axiom_status','desconocido')}")
             except Exception as e:st.error(str(e))
     if TELEGRAM_PUBLIC_ENABLED and st.button("Consultar canales públicos ahora"):
         with st.spinner("Leyendo las vistas públicas de Telegram sin iniciar sesión..."):
@@ -52,15 +64,23 @@ with st.sidebar:
             except Exception as e:st.error(str(e))
     st.caption("El proceso debe permanecer abierto para seguir recopilando datos. Telegram público no requiere cuenta, sesión ni cookies.")
 st_autorefresh(interval=POLL_SECONDS*1000,key="refresh")
-st.caption(f"Motor en segundo plano · Mercado: {worker_status['market']} · Telegram: {worker_status['telegram'] if TELEGRAM_PUBLIC_ENABLED else 'Desactivado'}")
+st.caption(f"Motor en segundo plano · Axiom Discover/Trending: {worker_status['axiom']} · Mercado: {worker_status['market']} · Telegram: {worker_status['telegram'] if TELEGRAM_PUBLIC_ENABLED else 'Desactivado'}")
 tokens=db.tokens(); sig=db.signals(); calls=db.telegram_posts(); channels=db.telegram_channels(); stats=db.caller_stats()
-a,b,c,d=st.columns(4);a.metric("Tokens",len(tokens));b.metric("Pools con liquidez",int((tokens.liquidity.fillna(0)>0).sum()) if len(tokens) else 0);c.metric("Señales técnicas",len(sig));d.metric("Calls Telegram",len(calls))
+a,b,c,d,e=st.columns(5);a.metric("Tokens",len(tokens));b.metric("Pools con liquidez",int((tokens.liquidity.fillna(0)>0).sum()) if len(tokens) else 0);c.metric("Axiom Trending",db.axiom_trending_count());d.metric("Señales técnicas",len(sig));e.metric("Calls Telegram",len(calls))
 t1,t2,t3,t4,t5=st.tabs(["Ranking mercado","Tokens e indicadores","Telegram callers","Etapas actuales","Histórico señales técnicas"])
 with t1:
     if tokens.empty:st.info("Todavía no hay tokens descubiertos.")
     else:
         view=tokens.copy()
         st.dataframe(view[["symbol","name","mint","dex","price","liquidity","volume24","buys5m","sells5m","source","url"]].sort_values("liquidity",ascending=False),use_container_width=True,hide_index=True)
+    with st.expander("Tokens incorporados desde Axiom · Discover → Trending",expanded=False):
+        axiom_rows=db.axiom_trending_list(500)
+        st.caption("Se guardan todos los contratos vistos en las ventanas configuradas. El análisis técnico se procesa por tandas, priorizando los que llevan más tiempo esperando.")
+        if axiom_rows.empty:
+            st.info("Aún no se han importado tokens de Axiom. Comprueba las credenciales de Axiom en la configuración del entorno.")
+        else:
+            axiom_view=axiom_rows.rename(columns={"symbol":"Ticker","name":"Nombre","mint":"Contrato","periods":"Ventanas Axiom","first_seen":"Primera detección","last_seen":"Última aparición","last_scanned":"Último análisis","liquidity":"Liquidez USD","price":"Precio","source":"Fuente"})
+            st.dataframe(axiom_view[["Ticker","Nombre","Contrato","Ventanas Axiom","Primera detección","Última aparición","Último análisis","Liquidez USD","Precio","Fuente"]],use_container_width=True,hide_index=True)
 with t2:
     if not tokens.empty:
         opts={f"{r.symbol or r.name or r.mint} | {r.mint[:8]}":r.mint for r in tokens.itertuples()}

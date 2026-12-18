@@ -30,3 +30,7 @@ env/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Axiom session tokens and SDK cache
+solana_memecoin_scanner_mvp/data/axiom_auth/
+solana_memecoin_scanner_mvp/.chipadev_data/
