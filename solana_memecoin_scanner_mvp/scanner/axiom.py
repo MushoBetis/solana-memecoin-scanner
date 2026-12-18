@@ -32,7 +32,10 @@ def fetch_trending():
     refresh=_secret("AXIOM_REFRESH_TOKEN")
     if not access and not refresh and not os.path.isdir(os.getenv("AXIOM_STORAGE_DIR","data/axiom_auth")):
         return {"status":"needs_auth","tokens":[],"period_counts":{},"error":"Faltan AXIOM_ACCESS_TOKEN y AXIOM_REFRESH_TOKEN."}
-    client=_client()
+    try:
+        client=_client()
+    except Exception as exc:
+        return {"status":"error","tokens":[],"period_counts":{},"error":str(exc)[:240]}
     combined={}
     counts={}
     errors=[]
