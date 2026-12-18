@@ -32,6 +32,7 @@ def start_background_scanner():
                         status["axiom"]=f"{axiom_state} · {result.get('axiom_error') or 'sin tokens nuevos'}"
                 except Exception as e:
                     status["market"]="Error · "+str(e)[:180]
+                    status["axiom"]="Error · "+str(e)[:140]
                 next_market=time.time()+POLL_SECONDS
             if TELEGRAM_PUBLIC_ENABLED and current>=next_telegram:
                 try:
@@ -46,7 +47,7 @@ def start_background_scanner():
 
 worker_status=start_background_scanner()
 st.title("🛰️ Solana Memecoin Scanner")
-st.caption("MVP · CoinMarketCap prioritario · DexScreener alternativo · sin wallet")
+st.caption("MVP · Axiom Discover/Trending prioritario para descubrir tokens · CoinMarketCap para mercado y velas · sin wallet")
 with st.sidebar:
     st.write(f"Mercado: {POLL_SECONDS}s | Axiom Trending: {POLL_SECONDS}s | Telegram público: {TELEGRAM_POLL_SECONDS}s | Liquidez mínima general: ${MIN_LIQUIDITY_USD:,.0f}")
     if st.button("Ejecutar ciclo de mercado ahora",type="primary"):
