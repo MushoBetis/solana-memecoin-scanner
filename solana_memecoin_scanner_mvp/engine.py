@@ -5,6 +5,7 @@ from scanner.sources import cmc_discovery,cmc_pairs_for_token,cmc_ohlcv,dex_disc
 from scanner.config import MAX_TRACKED_POOLS,MIN_LIQUIDITY_USD
 from scanner.technical_signals import evaluate, STAGE_3, STAGE_WATCH
 from scanner.telegram import send
+from scanner.axiom import fetch_trending
 
 def num(x):
     try:return float(x or 0)
@@ -33,7 +34,36 @@ def normalize_cmc_pair(p):
     "price":num(q.get("price")),"liquidity":num(q.get("liquidity")),
     "volume24":num(q.get("volume_24h")),"buys5m":0,"sells5m":0,"updated":now()}
 
+def normalize_axiom_token(item):
+    row=item.get("row") or {}
+    mint=item.get("mint") or row.get("tokenAddress") or row.get("mint")
+    if not mint:return None
+    pair=row.get("pairAddress") or row.get("pairAddressRaw")
+    volume=row.get("volume") or 0
+    if isinstance(volume,dict):
+        volume=volume.get("h24") or volume.get("24h") or volume.get("volume24h") or 0
+    return {
+        "mint":str(mint),"name":row.get("tokenName") or row.get("name"),
+        "symbol":row.get("tokenTicker") or row.get("symbol"),
+        "source":"Axiom Trending","url":f"https://dex.coinmarketcap.com/es/token/solana/{mint}/",
+        "pool":str(pair) if pair else None,"dex":row.get("exchangeName"),
+        "price":num(row.get("priceUsd")),"liquidity":num(row.get("liquidityUsd")),
+        "volume24":num(volume),"buys5m":0,"sells5m":0,"updated":now()
+    }
+
 def cycle():
+    # 0) Axiom Discover > Trending is the priority source. Import every fresh mint
+    # from all configured windows before applying the technical-analysis scan quota.
+    axiom_result=fetch_trending()
+    axiom_imported=0
+    for item in axiom_result.get("tokens",[]):
+        token=normalize_axiom_token(item)
+        if not token:continue
+        db.put_token(token)
+        db.snapshot(token)
+        db.record_axiom_trending(token["mint"],item.get("periods",[]),now(),item.get("rank"))
+        axiom_imported+=1
+
     # 1) CoinMarketCap is the preferred discovery and market-data source.
     cmc_mints=set()
     for p in cmc_discovery():
@@ -69,10 +99,37 @@ def cycle():
         db.put_token(t);db.snapshot(t)
 
     ts=db.tokens()
-    if ts.empty:return
-    ts=ts[ts.liquidity.fillna(0)>=MIN_LIQUIDITY_USD].drop_duplicates("pool").head(MAX_TRACKED_POOLS)
+    if ts.empty:
+        return {"axiom_status":axiom_result.get("status"),"axiom_imported":axiom_imported,
+                "axiom_period_counts":axiom_result.get("period_counts",{}),"axiom_error":axiom_result.get("error")}
+    # Axiom tokens bypass the general minimum-liquidity discovery filter and are
+    # scanned first in a fair queue. The per-cycle pool quota still protects APIs.
+    axiom_queue=db.axiom_queue_tokens(MAX_TRACKED_POOLS)
+    if not axiom_queue.empty:
+        queued=set(axiom_queue.mint.dropna())
+        rest=ts[(~ts.mint.isin(queued)) & (ts.liquidity.fillna(0)>=MIN_LIQUIDITY_USD)]
+        ts=pd.concat([axiom_queue,rest],ignore_index=True).drop_duplicates("mint").head(MAX_TRACKED_POOLS)
+    else:
+        ts=ts[ts.liquidity.fillna(0)>=MIN_LIQUIDITY_USD].drop_duplicates("pool").head(MAX_TRACKED_POOLS)
     for _,t in ts.iterrows():
-        if not isinstance(t.pool,str) or not t.pool:continue
+        if not isinstance(t.pool,str) or not t.pool:
+            # Resolve missing Axiom pair addresses lazily, in bounded batches.
+            if t.mint in set(axiom_queue.mint if not axiom_queue.empty else []):
+                cmc_matches=[normalize_cmc_pair(p) for p in cmc_pairs_for_token(t.mint)]
+                cmc_matches=[p for p in cmc_matches if p and p.get("pool")]
+                if cmc_matches:
+                    resolved=max(cmc_matches,key=lambda p:p["liquidity"])
+                else:
+                    pairs=[p for p in dex_pairs(t.mint) if p.get("chainId")=="solana"]
+                    resolved=normalize_pair(max(pairs,key=lambda p:num((p.get("liquidity") or {}).get("usd"))),"DexScreener") if pairs else None
+                if resolved:
+                    db.put_token(resolved);db.snapshot(resolved)
+                    t= db.tokens().query("mint == @t.mint").iloc[0]
+                else:
+                    db.mark_axiom_scanned(t.mint,now())
+                    continue
+            else:
+                continue
         # 5m is the standard storage interval. Stage 1 derives 15m from it.
         rows=cmc_ohlcv(t.pool,interval="5min",limit=500)
         if not rows:rows=ohlcv(t.pool,aggregate=5,limit=500)
@@ -98,6 +155,10 @@ def cycle():
         db.update_signal_cycle(t.mint,now(),stage,pts,reason,t.price)
         if stage==STAGE_3 and previous_stage!=STAGE_3:
             send(f"ALERTA TÉCNICA · {t.symbol or t.name or t.mint}\nCruce alcista MACD confirmado en vela cerrada ({detector_tf})\nPuntuación: {pts}/100\n{reason}\nRiesgo on-chain: NO VERIFICADO\n{t.url or ''}")
+        if t.mint in set(axiom_queue.mint if not axiom_queue.empty else []):
+            db.mark_axiom_scanned(t.mint,now())
+    return {"axiom_status":axiom_result.get("status"),"axiom_imported":axiom_imported,
+            "axiom_period_counts":axiom_result.get("period_counts",{}),"axiom_error":axiom_result.get("error")}
 
 def public_telegram_cycle():
     """Poll public Telegram previews and link contract-bearing posts to market data."""
