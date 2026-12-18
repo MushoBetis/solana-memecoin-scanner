@@ -3,14 +3,23 @@ import os
 from functools import lru_cache
 from .config import AXIOM_ENABLED, AXIOM_TRENDING_PERIODS
 
+def _secret(name):
+    value=os.getenv(name,"").strip()
+    if value:return value
+    try:
+        import streamlit as st
+        return str(st.secrets.get(name,"")).strip()
+    except Exception:
+        return ""
+
 @lru_cache(maxsize=1)
 def _client():
-    # Axiom's trending endpoint is authenticated. Never store credentials in source.
+    # Axiom credentials are read from local environment or Streamlit Secrets.
     from axiomtradeapi import AxiomTradeClient
     return AxiomTradeClient(
-        auth_token=os.getenv("AXIOM_ACCESS_TOKEN", "").strip() or None,
-        refresh_token=os.getenv("AXIOM_REFRESH_TOKEN", "").strip() or None,
-        cf_clearance=os.getenv("CF_CLEARANCE", "").strip() or None,
+        auth_token=_secret("AXIOM_ACCESS_TOKEN") or None,
+        refresh_token=_secret("AXIOM_REFRESH_TOKEN") or None,
+        cf_clearance=_secret("CF_CLEARANCE") or None,
         storage_dir=os.getenv("AXIOM_STORAGE_DIR", "data/axiom_auth"),
         use_saved_tokens=True,
     )
@@ -19,8 +28,8 @@ def fetch_trending():
     """Fetch every configured Discover/Trending window; return only fresh live data."""
     if not AXIOM_ENABLED:
         return {"status":"disabled","tokens":[],"period_counts":{},"error":None}
-    access=os.getenv("AXIOM_ACCESS_TOKEN","").strip()
-    refresh=os.getenv("AXIOM_REFRESH_TOKEN","").strip()
+    access=_secret("AXIOM_ACCESS_TOKEN")
+    refresh=_secret("AXIOM_REFRESH_TOKEN")
     if not access and not refresh and not os.path.isdir(os.getenv("AXIOM_STORAGE_DIR","data/axiom_auth")):
         return {"status":"needs_auth","tokens":[],"period_counts":{},"error":"Faltan AXIOM_ACCESS_TOKEN y AXIOM_REFRESH_TOKEN."}
     client=_client()
