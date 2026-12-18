@@ -166,11 +166,11 @@ def _stage2(detector_df):
 
 def evaluate(candles_5m, previous_stage=None, candles_1m=None):
     prev = previous_stage or STAGE_WATCH
-    if candles_5m is None or candles_5m.empty:
-        return 0.0, prev, "Sin velas de 5 minutos; se conserva la etapa anterior", "—"
-
-    c5 = _closed(candles_5m, 5)
+    base5 = candles_5m if candles_5m is not None else pd.DataFrame()
+    c5 = _closed(base5, 5) if not base5.empty else pd.DataFrame()
     c1 = _closed(candles_1m, 1) if candles_1m is not None and not candles_1m.empty else pd.DataFrame()
+    if c5.empty and c1.empty:
+        return 0.0, prev, "Sin velas cerradas de 5m ni 1m; se conserva la etapa anterior", "—"
     # Stage 1 has its own faster timeframe ladder: 15m -> 5m -> 1m.
     s1_filter, s1_detector, s1_confirm, s1_tf = _stage1_route(c5, c1)
     if s1_filter is not None:
@@ -179,14 +179,14 @@ def evaluate(candles_5m, previous_stage=None, candles_1m=None):
         stage1_score, stage1_detail, stage1_valid = 0.0, s1_tf, False
 
     # Stages 2 and 3 retain their already-agreed 1h/30m route and 30m/5m fallback.
-    c30 = _closed(_resample(candles_5m, 30), 30)
-    c60 = _closed(_resample(candles_5m, 60), 60)
+    c30 = _closed(_resample(base5, 30), 30)
+    c60 = _closed(_resample(base5, 60), 60)
     if len(c60) >= 35 and len(c30) >= 40:
         filter_df, detector_df, detector_tf = c60, c30, "30m (filtro 1h)"
     elif len(c30) >= 35 and len(c5) >= 40:
         filter_df, detector_df, detector_tf = c30, c5, "5m (filtro 30m)"
     else:
-        if prev in (STAGE_1, STAGE_2, STAGE_3):
+        if prev in (STAGE_2, STAGE_3):
             return round(float(stage1_score), 2), prev, f"Etapa 1: {stage1_detail}; histórico superior insuficiente para reevaluar etapas 2/3; se conserva estado", s1_tf
         if stage1_valid:
             return round(float(stage1_score), 2), STAGE_1, f"{stage1_detail}; detector {s1_tf}", s1_tf
@@ -224,11 +224,11 @@ def diagnose(candles_5m, candles_1m=None):
         "stoch": "—", "cmf": "—", "stage2": "—",
         "reason": "Sin velas OHLCV disponibles"
     }
-    if candles_5m is None or candles_5m.empty:
-        return result
-
-    c5 = _closed(candles_5m, 5)
+    base5 = candles_5m if candles_5m is not None else pd.DataFrame()
+    c5 = _closed(base5, 5) if not base5.empty else pd.DataFrame()
     c1 = _closed(candles_1m, 1) if candles_1m is not None and not candles_1m.empty else pd.DataFrame()
+    if c5.empty and c1.empty:
+        return result
     filter1, detector1, confirm1, tf1 = _stage1_route(c5, c1)
     if filter1 is None:
         result["history"] = tf1
@@ -246,8 +246,8 @@ def diagnose(candles_5m, candles_1m=None):
     stage1_valid = bearish and (macd_score > 0 or ema_score >= 75)
 
     # Stage 2 diagnostics continue to use the established higher-timeframe route.
-    c30 = _closed(_resample(candles_5m, 30), 30)
-    c60 = _closed(_resample(candles_5m, 60), 60)
+    c30 = _closed(_resample(base5, 30), 30)
+    c60 = _closed(_resample(base5, 60), 60)
     if len(c60) >= 35 and len(c30) >= 40:
         detector2 = c30
     elif len(c30) >= 35 and len(c5) >= 40:
