@@ -221,6 +221,15 @@ def _select_route(candles_5m, candles_1m, now_ts=None):
     }
 
 
+def primary_route_ready(candles_5m):
+    """Return whether closed 5m history can supply the 15m+5m primary route."""
+    if candles_5m is None or candles_5m.empty:
+        return False
+    c5 = _closed(candles_5m, 5)
+    c15 = _closed(_resample(c5, 15), 15)
+    return len(c15) >= PRIMARY_FILTER_MIN and len(c5) >= PRIMARY_DETECTOR_MIN
+
+
 def evaluate(candles_5m, previous_stage=None, candles_1m=None):
     if candles_5m is None:
         candles_5m = pd.DataFrame()
