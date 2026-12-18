@@ -1,11 +1,16 @@
 import unittest
+import time
 import numpy as np
 import pandas as pd
 
 from scanner import technical_signals as ts
 
 
-def candles(count, interval_seconds, end_ts=1_900_000_000):
+def candles(count, interval_seconds, end_ts=None):
+    if count == 0:
+        return pd.DataFrame(columns=["ts", "open", "high", "low", "close", "volume"])
+    if end_ts is None:
+        end_ts = int(time.time()) - 120
     end_ts = (end_ts // interval_seconds) * interval_seconds
     start = end_ts - count * interval_seconds
     rows = []
@@ -63,7 +68,7 @@ class TimeframeRouteTests(unittest.TestCase):
         self.assertAlmostEqual(out.iloc[0].low, c1.low.min())
 
     def test_open_candle_is_not_used(self):
-        now_ts = 1_900_000_000
+        now_ts = int(time.time())
         frame = candles(2, 60, end_ts=now_ts)
         closed = ts._closed(frame, 1, now_ts=now_ts)
         self.assertLess(len(closed), len(frame))
