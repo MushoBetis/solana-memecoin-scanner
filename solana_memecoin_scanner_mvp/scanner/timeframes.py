@@ -1,6 +1,5 @@
 """Multi-timeframe OHLCV aggregation and Stage 1 exhaustion analysis."""
 import time
-import numpy as np
 import pandas as pd
 from .indicators import enrich
 
@@ -15,7 +14,7 @@ def aggregate_candles(df, minutes):
     rule=f"{int(minutes)}min"
     out=(x.set_index("datetime")
          .resample(rule,origin="epoch",label="left",closed="left")
-         .agg({"open":"first","high":"max","low":"min","close":"last","volume":"sum","ts":"first"})
+         .agg({"open":"first","high":"max","low":"min","close":"last","volume":"sum"})
          .dropna(subset=["open","high","low","close"]))
     # Exclude the still-forming candle so indicators only use closed bars.
     cutoff=(int(time.time())//(minutes*60))*(minutes*60)
@@ -35,8 +34,10 @@ def stage1_analysis(candles_1m, candles_5m=None, candles_15m=None):
     elif c1 is not None and len(c1)>=25:
         primary,tf=c1,"1m (fallback)"
     else:
-        return 0,"HISTÓRICO INSUFICIENTE","Se necesitan al menos 25 velas cerradas en 15m, 5m o 1m.", "—"
-    x=enrich(primary).dropna(subset=["ema9","ema21","ema50","macd","macd_signal"])
+        return 0,"HISTÓRICO INSUFICIENTE","Se necesitan al menos 25 velas cerradas en 15m, 5m o 1m.","—"
+    # EMA50 is intentionally not required: the new fast Stage 1 must work
+    # with a shorter history; EMA9/21 and MACD are sufficient for this test.
+    x=enrich(primary).dropna(subset=["ema9","ema21","macd","macd_signal"])
     if len(x)<4:
         return 0,"HISTÓRICO INSUFICIENTE","Aún no hay suficientes velas para calcular EMA y MACD.",tf
     a=x.iloc[-1]; p=x.iloc[-2]
@@ -48,7 +49,6 @@ def stage1_analysis(candles_1m, candles_5m=None, candles_15m=None):
         score+=25; reasons.append("contexto bajista activo (precio/EMA y MACD)")
     else:
         return 0,"SIN AGOTAMIENTO","No existe contexto bajista suficiente; no se activa la Etapa 1.",tf
-    # Shrinking red histogram: 2 consecutive contractions score less than 3.
     shrinking2=(h2<0 and h1>h2 and h0>h1)
     shrinking3=(h3<0 and h2>h3 and h1>h2 and h0>h1)
     if shrinking3:
@@ -57,7 +57,7 @@ def stage1_analysis(candles_1m, candles_5m=None, candles_15m=None):
         score+=20; reasons.append("2 barras rojas MACD consecutivas reduciéndose")
     if abs(float(a.macd))<abs(float(p.macd)) and a.macd<0:
         score+=10; reasons.append("MACD acercándose a cero")
-    spread=(x["ema9"]-x["ema21"]).abs()/x["close"].replace(0,np.nan)
+    spread=(x["ema9"]-x["ema21"]).abs()/x["close"].replace(0,pd.NA)
     if len(spread)>=3 and spread.iloc[-1]<spread.iloc[-2]<spread.iloc[-3]:
         score+=20; reasons.append("amplitud EMA9–EMA21 contrayéndose")
     elif len(spread)>=2 and spread.iloc[-1]<spread.iloc[-2]:
