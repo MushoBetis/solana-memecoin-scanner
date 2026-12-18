@@ -74,14 +74,18 @@ def cycle():
     for _,t in ts.iterrows():
         if not isinstance(t.pool,str) or not t.pool:continue
         # Prefer CMC OHLCV. GeckoTerminal is the candle fallback.
-        rows=cmc_ohlcv(t.pool)
-        if not rows:rows=ohlcv(t.pool)
-        if rows:db.put_candles_5m(t.pool,rows)
-        candles=db.candles_5m(t.pool)
-        if candles.empty:continue
+        rows5=cmc_ohlcv(t.pool,interval="5min")
+        if not rows5:rows5=ohlcv(t.pool,aggregate=5)
+        if rows5:db.put_candles_5m(t.pool,rows5)
+        rows1=cmc_ohlcv(t.pool,interval="1min")
+        if not rows1:rows1=ohlcv(t.pool,aggregate=1)
+        if rows1:db.put_candles_1m(t.pool,rows1)
+        candles5=db.candles_5m(t.pool)
+        candles1=db.candles_1m(t.pool)
+        if candles5.empty and candles1.empty:continue
         old=db.state(t.mint)
         previous_stage=old["stage"] if old else None
-        pts,stage,reason,detector_tf=evaluate(candles,previous_stage)
+        pts,stage,reason,detector_tf=evaluate(candles5,previous_stage,candles1)
         # Keep the signal log event-based: record stage transitions, not every polling cycle.
         if stage != previous_stage and "se conserva la etapa anterior" not in reason:
             db.save_signal(t.mint,now(),stage,pts,reason)
@@ -141,16 +145,22 @@ def public_telegram_cycle():
         if t is None:continue
         pts=None;stage=None
         if isinstance(t.pool,str) and t.pool:
-            candles=db.candles_5m(t.pool)
-            if candles.empty:
-                rows=cmc_ohlcv(t.pool)
-                if not rows:rows=ohlcv(t.pool)
-                if rows:db.put_candles_5m(t.pool,rows)
-                candles=db.candles_5m(t.pool)
-            if not candles.empty:
+            candles5=db.candles_5m(t.pool)
+            if candles5.empty:
+                rows5=cmc_ohlcv(t.pool,interval="5min")
+                if not rows5:rows5=ohlcv(t.pool,aggregate=5)
+                if rows5:db.put_candles_5m(t.pool,rows5)
+                candles5=db.candles_5m(t.pool)
+            candles1=db.candles_1m(t.pool)
+            if candles1.empty:
+                rows1=cmc_ohlcv(t.pool,interval="1min")
+                if not rows1:rows1=ohlcv(t.pool,aggregate=1)
+                if rows1:db.put_candles_1m(t.pool,rows1)
+                candles1=db.candles_1m(t.pool)
+            if not candles5.empty or not candles1.empty:
                 old=db.state(mint)
                 previous_stage=old["stage"] if old else None
-                pts,stage,reason,detector_tf=evaluate(candles,previous_stage)
+                pts,stage,reason,detector_tf=evaluate(candles5,previous_stage,candles1)
                 if stage!=STAGE_WATCH:
                     db.save_signal(mint,checked,stage,pts,reason)
         matching=calls[calls.mint==mint]
