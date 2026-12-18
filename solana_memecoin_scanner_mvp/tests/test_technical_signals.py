@@ -69,7 +69,7 @@ class TimeframeRouteTests(unittest.TestCase):
 
     def test_open_candle_is_not_used(self):
         now_ts = int(time.time())
-        frame = candles(2, 60, end_ts=now_ts)
+        frame = candles(2, 60, end_ts=(now_ts // 60 + 1) * 60)
         closed = ts._closed(frame, 1, now_ts=now_ts)
         self.assertLess(len(closed), len(frame))
 
