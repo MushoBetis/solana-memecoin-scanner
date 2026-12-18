@@ -184,3 +184,58 @@ def evaluate(candles_5m, previous_stage=None):
         reason = f"{stage1_detail}; {stage2_detail}; detector {detector_tf}"
 
     return round(float(points), 2), stage, reason, detector_tf
+
+
+def diagnose(candles_5m):
+    """Explain why a tracked token is still in observation; does not change signal state."""
+    result = {
+        "history": "Insuficiente", "timeframe": "—", "bearish": "—",
+        "macd_exhaustion": "—", "ema_convergence": "—",
+        "stoch": "—", "cmf": "—", "stage2": "—",
+        "reason": "Sin velas OHLCV disponibles"
+    }
+    if candles_5m is None or candles_5m.empty:
+        return result
+
+    c5 = _closed(candles_5m, 5)
+    c30 = _closed(_resample(candles_5m, 30), 30)
+    c60 = _closed(_resample(candles_5m, 60), 60)
+    if len(c60) >= 35 and len(c30) >= 40:
+        filter_df, detector_df = c60, c30
+        result["timeframe"] = "30m · filtro 1h"
+        result["history"] = f"Suficiente (1h={len(c60)}, 30m={len(c30)})"
+    elif len(c30) >= 35 and len(c5) >= 40:
+        filter_df, detector_df = c30, c5
+        result["timeframe"] = "5m · filtro 30m"
+        result["history"] = f"Suficiente (30m={len(c30)}, 5m={len(c5)})"
+    else:
+        result["history"] = f"Insuficiente (5m={len(c5)}, 30m={len(c30)}, 1h={len(c60)})"
+        result["reason"] = "Faltan velas cerradas para activar la ruta principal o alternativa"
+        return result
+
+    bearish = _bearish_context(filter_df)
+    macd_score, bars, proximity = _macd_exhaustion(detector_df)
+    ema_score, turning = _ema_exhaustion(detector_df)
+    result["bearish"] = "Sí" if bearish else "No"
+    result["macd_exhaustion"] = f"Sí · {bars} barras" if macd_score > 0 else f"No · {bars} barras"
+    result["ema_convergence"] = "Sí · giro alcista" if ema_score >= 75 else ("Parcial · sin giro" if ema_score > 0 else "No")
+    stage1_valid = bearish and (macd_score > 0 or ema_score >= 75)
+
+    enriched = _enrich(detector_df)
+    sl, srise, stxt = _stoch_level(enriched)
+    cl, crise, ctxt = _cmf_level(enriched)
+    stage2_valid = sl > 0 and cl > 0 and srise and crise
+    result["stoch"] = f"Nivel {sl} · {stxt}"
+    result["cmf"] = f"Nivel {cl} · {ctxt}"
+    result["stage2"] = "Sí" if stage2_valid else "No"
+
+    if not bearish:
+        reason = "Sin contexto bajista confirmado en el marco superior"
+    elif not stage1_valid:
+        reason = "Hay contexto bajista, pero falta agotamiento MACD o convergencia EMA fuerte"
+    elif stage2_valid:
+        reason = "Cumple Etapa 1 y también la confluencia de Etapa 2; revisar estado del ciclo"
+    else:
+        reason = "Cumple Etapa 1; todavía no hay confluencia compradora Stoch RSI + CMF"
+    result["reason"] = reason
+    return result
